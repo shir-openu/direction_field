@@ -40,7 +40,7 @@
 import { gumroadConfigured, gumroadVerifyLicence } from './_gumroad.js';
 import { begin, look, abandon, ID } from './_flow.js';
 import { DAILY_LIMIT, DAILY_LIMIT_PER_IP, PAID, today, markOf, readDay } from './_ledger.js';
-import { accessOf, questionIn, cors, price } from './_access.js';
+import { accessOf, addressOf, questionIn, cors, price } from './_access.js';
 import { findSolved, fromCollection } from './_solved.js';
 import { ticketName, readTicket, writeTicket, sameQuestion } from './_tickets.js';
 
@@ -128,8 +128,7 @@ export default async function handler(req, res) {
     const ready = chosen || await findSolved(eq);
     if (ready) return done(res, ready);
     if (flooded()) return res.status(429).json({ error: ALL_GIVEN });
-    const ip = String(req.headers['x-forwarded-for'] || req.headers['x-real-ip'] || 'unknown').split(',')[0].trim();
-    const r = await begin({ equation: eq, points: pts }, markOf(ip, today()));
+    const r = await begin({ equation: eq, points: pts }, markOf(addressOf(req), today()));
     if (r.refused) {
       console.error('Not started:', r.refused);   // the address itself is not written anywhere
       const [code, words] = REFUSED[r.refused];

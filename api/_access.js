@@ -8,15 +8,23 @@ const PAGE_ORIGIN = 'https://shir-openu.github.io';
 // What one solution costs, in words: "$3". It has to say what the Gumroad product says.
 export function price() { return process.env.SOLUTION_PRICE || ''; }
 
+// Does the question come from the phone app?
+export function isApp(req) { return !!process.env.APP_TOKEN && req.headers['x-direction-field-app'] === process.env.APP_TOKEN; }
+
 // 'free' or 'paid': see the head of api/full-solution.js. Only the phone app is served free, and
 // only until the last day of its trial period (APP_FREE_UNTIL, 2027-01-31 for example; that day
 // is still free). A setting that is missing or misspelled can never give solutions away.
 // SOLUTION_ACCESS=free is for the tests on a developer's computer; the live server ignores it.
 export function accessOf(req) {
   if (process.env.SOLUTION_ACCESS === 'free' && process.env.VERCEL_ENV !== 'production') return 'free';
-  const app = process.env.APP_TOKEN, last = process.env.APP_FREE_UNTIL || '';
+  const last = process.env.APP_FREE_UNTIL || '';
   const trial = /^\d{4}-\d{2}-\d{2}$/.test(last) && today() <= last;
-  return trial && app && req.headers['x-direction-field-app'] === app ? 'free' : 'paid';
+  return trial && isApp(req) ? 'free' : 'paid';
+}
+
+// The address the question comes from. It is never written down: see markOf in _ledger.js.
+export function addressOf(req) {
+  return String(req.headers['x-forwarded-for'] || req.headers['x-real-ip'] || 'unknown').split(',')[0].trim();
 }
 
 // What was typed, or the sentence that says why it cannot be solved. An equation this program

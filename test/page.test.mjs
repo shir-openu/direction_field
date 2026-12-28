@@ -487,7 +487,7 @@ cases.push(async () => {
   const end = await page.evaluate(async () => { const n = document.querySelector('#solutionBox .more'); if (!n) return 'none'; n.scrollLeft = 9999; await new Promise((r) => setTimeout(r, 200)); return n.classList.contains('more'); });
   expect('14 pushed to its end, it does not say so any more', end, (v) => v === false || v === 'none');
   await page.click('#solutionClose');
-  expect('14 the app is told: working, ready, close', await page.evaluate(() => window.news), (v) => v.join() === 'working 0,ready,close');
+  expect('14 the app is told: working, ready, close', await page.evaluate(() => window.news), (v) => v.map((w) => w.split(' ')[0]).join() === 'working,ready,close' && /^working 0 https:/.test(v[0]));
   expect('14 the page stays open behind the app', (await read(page)).open, true);
   expect('14 no visit is counted', calls.beacons, 0);
   expect('14 no script error on the page', errors, (e) => e.length === 0);
@@ -518,7 +518,7 @@ cases.push(async () => {
   const job = (equation) => ({ 'df.fullSolution.job': { id: 'resp_from_before', equation, started: Date.now() - 90000, stage: 'astra', paid: false } });
   let { page, calls } = await openPage({ fixture: 'fixture_linear_tan.json', app: true, query: APP_QUERY, viewport: phone, kept: job("y' = 0.5*x*y") });
   await page.waitForSelector('#solutionBox .sol-verdict', { timeout: 40000 });
-  expect('16 the same equation: the wait goes on, and nothing is asked twice', [calls.post, await page.evaluate(() => window.news)], (v) => v[0] === 0 && /^working 9\d,ready$/.test(v[1].join()));
+  expect('16 the same equation: the wait goes on, and nothing is asked twice', [calls.post, await page.evaluate(() => window.news)], (v) => v[0] === 0 && /^working 9\d https:\S+id=resp_from_before,ready$/.test(v[1].join()));
   await page.close();
   ({ page, calls } = await openPage({ fixture: 'fixture_linear_tan.json', app: true, query: APP_QUERY, viewport: phone, kept: job("y' = x") }));
   await page.waitForSelector('#solutionClock', { timeout: 10000 });
@@ -533,6 +533,39 @@ cases.push(async () => {
   const { page } = await openPage({ fixture: 'fixture_linear_tan.json', app: true, query: APP_QUERY, viewport: phone, answer: (m) => m === 'POST' ? { status: 429, body: { error: 'You have already had your 3 free solutions for today. You can ask for more tomorrow.' } } : null });
   await page.waitForFunction(() => /3 free solutions/.test(document.getElementById('solutionBox').innerText), { timeout: 10000 });
   expect('17 the free solutions of the day are over: said in words, and the app knows', [await page.evaluate(() => window.news), (await read(page)).text], (v) => v[0].join() === 'failed' && /No more free solutions today/.test(v[1]) && !/wrong/.test(v[1]));
+  await page.close();
+});
+
+// ---------------------------------------------------------------- 18. a problem with a solution is reported on the page itself
+cases.push(async () => {
+  let lost = true;
+  const reports = (calls) => calls.log.filter((c) => c[0] === 'report').map((c) => c[1]);
+  const { page, calls, errors } = await openPage({ fixture: 'fixture_linear_tan.json', app: true, query: APP_QUERY, viewport: phone, answer: (m, c, url) => url.endsWith('/api/report') ? (lost ? { status: 503, body: { error: 'The report could not be sent. Please try again in a minute.' } } : { status: 200, body: { ok: true } }) : null });
+  await page.waitForSelector('#solutionBox .sol-verdict', { timeout: 40000 });
+  const button = () => page.evaluate(() => { const n = document.querySelector('.sol-report button'); n.scrollIntoView({ block: 'center' }); const r = n.getBoundingClientRect(); return [n.textContent, r.height >= 24, r.right <= innerWidth]; });
+  expect('18 every solution ends with a way to report it', await button(), (v) => v[0] === 'Report a problem with this solution' && v[1] && v[2]);
+  await page.click('.sol-report button');
+  await page.type('.sol-report textarea', 'Step 2: the sign is wrong.');
+  await page.screenshot({ path: path.join(SHOTS, 'app_3_report.png') });
+  await page.click('.sol-report .send');
+  await page.waitForFunction(() => /could not be sent/.test(document.querySelector('.sol-report').innerText), { timeout: 5000 });
+  expect('18 it did not arrive: said in words, and what was written is still there', await page.evaluate(() => [document.querySelector('.sol-report textarea').value, document.querySelector('.sol-report .send').disabled]), (v) => v[0] === 'Step 2: the sign is wrong.' && v[1] === false);
+  lost = false;
+  await page.click('.sol-report .send');
+  await page.waitForFunction(() => /Thank you\. Your report was sent\./.test(document.querySelector('.sol-report').innerText), { timeout: 5000 });
+  expect('18 the equation and the words are sent, with the name of the app', [reports(calls), calls.names.at(-1), await page.$('.sol-report textarea')], (v) => v[0].length === 2 && v[0][1].equation === "y' = 0.5*x*y" && v[0][1].text === 'Step 2: the sign is wrong.' && Object.keys(v[0][1]).length === 2 && v[1] === 'a+b-name' && v[2] === null);
+  expect('18 the solution stays on the screen, no script error', [(await read(page)).verdict, errors.length], (v) => /Checked on your device/.test(v[0]) && v[1] === 0);
+  await page.close();
+});
+
+// ---------------------------------------------------------------- 19. the phone puts the page to sleep, and wakes it
+cases.push(async () => {
+  const { page, calls } = await openPage({ fixture: 'fixture_linear_tan.json', app: true, query: APP_QUERY, viewport: phone, pollsBeforeDone: 99, answer: (m, c) => m === 'GET' && c.get >= 2 ? { status: 200, body: { status: 'working', id: 'resp_test_1~sesn_test_2', stage: 'claude_checks' } } : null });
+  await page.waitForFunction(() => window.news.length >= 2, { timeout: 20000 });
+  expect('19 the app hears where to ask, and again when a second AI joins in', await page.evaluate(() => window.news), (v) => v[0] === 'working 0 https://direction-field.vercel.app/api/full-solution?id=resp_test_1' && /^working \d+ https:\/\/direction-field\.vercel\.app\/api\/full-solution\?id=resp_test_1~sesn_test_2$/.test(v[1]) && v.length === 2);
+  // Waking up three times within a moment: it asks at once, and one question at a time.
+  const [n, soon] = [calls.get, await page.evaluate(async () => { for (let i = 0; i < 3; i++) document.dispatchEvent(new Event('visibilitychange')); await new Promise((r) => setTimeout(r, 700)); return true; })];
+  expect('19 back in sight it asks at once, once', [soon, calls.get - n], (v) => v[1] >= 1 && v[1] <= 2);
   await page.close();
 });
 

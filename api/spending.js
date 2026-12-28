@@ -1,7 +1,8 @@
 // api/spending.js - what today's solutions have cost. For the owner, not for the public.
 //
 //   GET with the header  Authorization: Bearer <SPENDING_KEY>
-//   -> 200 { day, limit_usd, solutions, asked_claude, astra_usd, claude_usd, total_usd, not_final_usd }
+//   -> 200 { day, limit_usd, solutions, asked_claude, astra_usd, claude_usd, total_usd, not_final_usd,
+//            reports: [{ at, app, equation, text }] }      the problems readers reported (report.js)
 //
 // A small program on the owner's computer asks here every few minutes and says how much was
 // spent; it holds the same SPENDING_KEY as Vercel. Without the right key the answer is 404, as if there were
@@ -28,7 +29,8 @@ export default async function handler(req, res) {
     if (claudeConfigured() && req.query?.tidy === '1') {
       await deleteOldSessions(48).catch((e) => console.error('Old sessions were not deleted:', e?.status, e?.message));
     }
-    return res.status(200).json({ day, limit_usd: DAILY_USD_LIMIT, ...sums(data) });
+    const reports = (data.reports || []).map(({ at, app, equation, text }) => ({ at, app, equation, text }));
+    return res.status(200).json({ day, limit_usd: DAILY_USD_LIMIT, ...sums(data), reports });
   } catch (e) {
     console.error('The account cannot be read:', e?.message);
     return res.status(503).json({ error: 'The account cannot be read.' });

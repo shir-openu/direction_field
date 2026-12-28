@@ -342,6 +342,12 @@
     #payLink:focus-visible { outline: 3px solid #a7f3d0; outline-offset: 2px; }
     #payNote { min-height: 1.7em; margin: 8px 0 0; font-weight: 700; color: #b91c1c; }
     #payNote.busy { color: #475569; }
+    /* "Report a problem with this solution", at the end of every solution. */
+    #solutionBox .sol-report { margin: 14px 0 4px; }
+    #solutionBox .sol-report button { border: 0; background: none; padding: 6px 0; font: inherit; font-size: 13.5px; color: #1d4ed8; text-decoration: underline; cursor: pointer; }
+    #solutionBox .sol-report textarea { display: block; width: 100%; box-sizing: border-box; padding: 9px 11px; border: 1px solid #94a3b8; border-radius: 8px; background: #fff; color: #0f172a; font: inherit; font-size: 15px; resize: vertical; }
+    #solutionBox .sol-report .send { margin: 8px 0 0; padding: 9px 18px; border-radius: 8px; background: #1d4ed8; color: #fff; font-weight: 600; text-decoration: none; }
+    #solutionBox .sol-report .send:disabled { opacity: .6; cursor: default; }
     #licenceInput {
       width: 100%; max-width: 420px; margin: 0 0 10px; padding: 9px 12px;
       border: 1px solid #cbd5e1; border-radius: 10px;
@@ -1823,6 +1829,39 @@
     }
     window.addEventListener('resize', () => { if (solutionPanel.classList.contains('open')) fitToScreen(); });
 
+    // An AI wrote the solution: whoever reads it can say here that something in it is wrong or
+    // out of place (api/report.js).
+    function reportBox(equation) {
+      const all = node('div', 'sol-report');
+      const open = node('button', '', 'Report a problem with this solution');
+      open.type = 'button';
+      open.onclick = () => {
+        const text = node('textarea'), send = node('button', 'send', 'Send report'), said = node('p', 'sol-small');
+        text.rows = 3; text.maxLength = 1000; text.placeholder = 'What is wrong? (you may leave this empty)'; text.setAttribute('aria-label', 'What is wrong?');
+        send.type = 'button';
+        said.setAttribute('role', 'status');
+        send.onclick = async () => {
+          send.disabled = true;
+          said.textContent = 'Sending ...';
+          try {
+            const r = await fetch(`${API_BASE}/api/report`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...appHeaders }, body: JSON.stringify({ equation, text: text.value }) });
+            const data = await r.json().catch(() => ({}));
+            if (!r.ok || !data.ok) throw new Error(data.error || '');
+            all.replaceChildren(node('p', 'sol-small', 'Thank you. Your report was sent.'));
+          } catch (e) {
+            // A browser's own words for a lost connection ("Failed to fetch") help nobody.
+            said.textContent = e instanceof TypeError || !e.message ? 'The report could not be sent. Please check your connection and try again.' : e.message;
+            send.disabled = false;
+          }
+        };
+        all.replaceChildren(text, send, said);
+        text.focus({ preventScroll: true });
+        all.scrollIntoView({ block: 'nearest' });
+      };
+      all.appendChild(open);
+      return all;
+    }
+
     function renderSolution(rec) {
       const s = rec.payload.solution || {}, check = rec.check;
       const root = openDialog('Full solution', false);
@@ -1923,6 +1962,7 @@
         (rec.payload.by === 'collection' ? 'From the collection of solved exercises of Shir Sivroni'
           : 'Written by ' + modelName(rec.payload.model) + (rec.payload.effort ? ', reasoning effort ' + rec.payload.effort : '')) +
         '. Everything marked "on your device" was computed here from the equation alone.'));
+      root.appendChild(reportBox(rec.equation));
       // The letters of the formulas arrive a moment later, and then their widths are the true ones.
       fitToScreen();
       if (document.fonts) document.fonts.ready.then(fitToScreen);
@@ -2063,12 +2103,19 @@
       tellApp('ready');
     }
 
+    const askAt = (id) => `${API_BASE}/api/full-solution?id=${encodeURIComponent(id)}`;
+    // The app hears for how many seconds the work goes on already, and where to ask about it: the
+    // phone puts this page to sleep when it is out of sight for long, and then the app asks.
+    function tellWorking() {
+      tellApp('working ' + Math.round((Date.now() - solving.started) / 1000) + ' ' + new URL(askAt(solving.id), location.href).href);
+    }
     async function poll() {
       const job = solving;
-      if (!job) return;
+      if (!job || job.asking) return;
+      job.asking = true;
       let data;
       try {
-        const r = await fetch(`${API_BASE}/api/full-solution?id=${encodeURIComponent(job.id)}`);
+        const r = await fetch(askAt(job.id));
         data = await r.json();
         if (!r.ok) throw new Error(data.error || 'no answer');
         job.misses = 0;
@@ -2078,6 +2125,7 @@
         if (job.misses >= 8) { if (solving === job) fail('The solution service stopped answering. Please try again.'); return; }
         data = { status: 'working' };
       }
+      job.asking = false;
       if (solving !== job) return;
       if (data.status === 'done') { stopSolving(); arrived(job.equation, job.ode, data); return; }
       if (data.status === 'failed') { fail(data.error || 'A solution could not be produced.', true); return; }
@@ -2087,6 +2135,7 @@
         job.id = data.id; job.stage = data.stage;
         store(STORE_JOB, { id: job.id, equation: job.equation, started: job.started, stage: job.stage, paid: job.paid });
         tick();
+        tellWorking();
       }
       job.timer = setTimeout(poll, Date.now() - job.started < 60000 ? 3000 : 5000);
     }
@@ -2097,9 +2146,15 @@
       clearInterval(solvingClock);
       solvingClock = setInterval(tick, 1000);
       tick();
-      tellApp('working ' + Math.round((Date.now() - started) / 1000));    // and for how many seconds already
+      tellWorking();
       solving.timer = setTimeout(poll, firstPoll);
     }
+    // Back in sight, the page asks at once.
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden || !solving) return;
+      clearTimeout(solving.timer);
+      poll();
+    });
 
     // Starts a solution. Returns 'pay' when the API wants a licence key first.
     async function startSolution(equation, ode, licenceKey) {

@@ -305,7 +305,27 @@ expect('   a hard one that nobody waits for: its cost is noted, Claude is not st
 r = await get(left);
 expect('   and when the student comes back after all, Claude is asked', [r.stage, claude.n - before], ['claude_checks', 1]);
 
-/* =================================================================== 7. the ceilings, and the settings in Vercel */
+/* =================================================================== 7. a reader reports a problem */
+const { default: report } = await import('../api/report.js');
+const tell = (body, ip, headers = {}) => call(report, { body, headers: { ...from(ip), ...headers } });
+const told = async () => (await money('the-spending-key')).body.reports;
+expect('nothing was reported so far', await told(), []);
+process.env.APP_TOKEN = 'the-app';
+const sums0 = JSON.stringify({ ...(await money('the-spending-key')).body, reports: 0 });
+expect('a report is taken', await tell({ equation: "y' = y", text: ' Step 2 is wrong.\n Look at the sign.\u0007 ' }, '2.0.0.1', { 'x-direction-field-app': 'the-app' }), (v) => v.status === 200 && v.body.ok === true);
+expect('   without any words as well', (await tell({ equation: "y' = x" }, '2.0.0.2')).status, 200);
+expect('   the owner reads the equation, the words, and whether it came from the app', (await told()).map(({ at, ...o }) => [o, Date.now() - Date.parse(at) < 60000]), [
+  [{ app: true, equation: "y' = y", text: 'Step 2 is wrong.\n Look at the sign.' }, true], [{ app: false, equation: "y' = x", text: '' }, true]]);
+expect('   and the money of the day has not moved', JSON.stringify({ ...(await money('the-spending-key')).body, reports: 0 }), sums0);
+expect('   a very long one is cut', [(await tell({ equation: 'y'.repeat(9000), text: 'w'.repeat(9000) }, '2.0.0.3')).status, (await told()).at(-1).equation.length, (await told()).at(-1).text.length], [200, 300, 1000]);
+expect('   without an equation, or in another way: refused', [(await tell({ text: 'x' }, '2.0.0.4')).status, (await tell({ equation: ['y'] }, '2.0.0.4')).status, (await call(report, { method: 'GET' })).status, (await call(report, { method: 'OPTIONS' })).status], [400, 400, 405, 200]);
+const many = []; for (let i = 0; i < 6; i++) many.push((await tell({ equation: 'y' }, '2.0.0.5')).status);
+expect('   five a day from one address', many, [200, 200, 200, 200, 200, 429]);
+const crowd = await Promise.all(Array.from({ length: 50 }, (_, i) => tell({ equation: 'y' }, '2.0.1.' + i)));
+expect('   forty a day from everybody', [(await told()).length, crowd.filter((c) => c.status === 200).length, /tomorrow/.test(crowd.at(-1).body.error)], [40, 32, true]);
+expect('   and no address is written down', [JSON.stringify(await ledgerDay()).includes('2.0.'), logged.some((l) => l.includes('2.0.'))], [false, false]);
+
+/* =================================================================== 8. the ceilings, and the settings in Vercel */
 const [perIp, all, dollars, burst, settings] = await Promise.all([
   child('limits', { SAME_IP: '1' }),
   child('limits', { SOLUTION_DAILY_LIMIT: '2' }),
