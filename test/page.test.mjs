@@ -40,7 +40,7 @@ const browser = await puppeteer.launch({ executablePath: EXE, headless: 'new', a
 
 // A page with the API answered from a fixture. answer(calls) may return a whole response to
 // stand in for the usual one.
-async function openPage({ fixture, pollsBeforeDone = 2, viewport, theme, answer, offer = { access: 'free', price: '' }, query = '', app = false }) {
+async function openPage({ fixture, pollsBeforeDone = 2, viewport, theme, answer, offer = { access: 'free', price: '' }, query = '', app = false, kept = {} }) {
   // A context of its own: nothing that is kept on the device is shared between the cases.
   const page = await (await browser.createBrowserContext()).newPage();
   if (viewport) await page.setViewport(viewport);
@@ -71,7 +71,7 @@ async function openPage({ fixture, pollsBeforeDone = 2, viewport, theme, answer,
   });
   // Every case starts with nothing kept on the device from the case before it.
   await page.goto(base + '/index.html', { waitUntil: 'domcontentloaded' });
-  await page.evaluate(() => localStorage.clear());
+  await page.evaluate((k) => { localStorage.clear(); for (const name in k) localStorage.setItem(name, JSON.stringify(k[name])); }, kept);
   Object.assign(calls, { names: [], beacons: 0 });
   await page.goto(base + '/index.html' + query, { waitUntil: 'networkidle2' });
   await page.waitForFunction(() => window.katex && window.DFCheck, { timeout: 20000 });
@@ -228,7 +228,7 @@ cases.push(async () => {
 cases.push(async () => {
   let { page } = await openPage({ fixture: 'fixture_linear_tan.json', answer: (method) => method === 'POST' ? { status: 429, body: { error: 'You have already had your 3 free solutions for today. You can ask for more tomorrow.' } } : null });
   await page.click('#fullSolutionBtn');
-  await page.waitForFunction(() => /Something went wrong/.test(document.getElementById('solutionBox').innerText), { timeout: 10000 });
+  await page.waitForFunction(() => /No more free solutions today/.test(document.getElementById('solutionBox').innerText), { timeout: 10000 });
   let seen = await read(page);
   expect('5 the daily limit is said in words', seen.text, (t) => /your 3 free solutions for today/.test(t));
   expect('5 and the button is usable again', await page.$eval('#fullSolutionBtn', (b) => !b.disabled && !b.classList.contains('busy')), true);
@@ -482,8 +482,12 @@ cases.push(async () => {
   await page.waitForSelector('#solutionBox .sol-verdict', { timeout: 40000 });
   await sleep(1500);
   expect('14 the opening demonstration does not run behind it', await page.evaluate(() => document.getElementById('introCursor').classList.contains('visible')), false);
+  const fit = await page.evaluate(() => [...document.querySelectorAll('#solutionBox .sol-math, #solutionBox .sol-scroll')].map((n) => ({ over: n.scrollWidth - n.clientWidth, more: n.classList.contains('more'), size: n.style.fontSize })));
+  expect('14 a long formula is written smaller, and what is still too wide says that it goes on', fit, (v) => v.length > 8 && v.some((f) => f.size) && v.every((f) => (f.over > 1) === f.more && (!f.size || parseFloat(f.size) >= 0.75)));
+  const end = await page.evaluate(async () => { const n = document.querySelector('#solutionBox .more'); if (!n) return 'none'; n.scrollLeft = 9999; await new Promise((r) => setTimeout(r, 200)); return n.classList.contains('more'); });
+  expect('14 pushed to its end, it does not say so any more', end, (v) => v === false || v === 'none');
   await page.click('#solutionClose');
-  expect('14 the app is told: working, ready, close', await page.evaluate(() => window.news), (v) => v.join() === 'working,ready,close');
+  expect('14 the app is told: working, ready, close', await page.evaluate(() => window.news), (v) => v.join() === 'working 0,ready,close');
   expect('14 the page stays open behind the app', (await read(page)).open, true);
   expect('14 no visit is counted', calls.beacons, 0);
   expect('14 no script error on the page', errors, (e) => e.length === 0);
@@ -501,10 +505,34 @@ cases.push(async () => {
   await page.close();
   ({ page, calls } = await openPage({ fixture: 'fixture_linear_tan.json', app: true, query: APP_QUERY, viewport: phone, offer: null }));
   await page.waitForFunction(() => /no connection/.test(document.getElementById('solutionBox').innerText), { timeout: 10000 });
-  expect('15 without a connection: said in words, nothing is asked', calls.post, 0);
+  expect('15 without a connection: said in words, nothing is asked, and the app knows', [calls.post, await page.evaluate(() => window.news)], (v) => v[0] === 0 && v[1].join() === 'failed');
   await page.close();
   ({ page, calls } = await openPage({ fixture: 'fixture_linear_tan.json' }));
   expect('15 the public page counts its visit as before, and gives no name', [calls.beacons, calls.names.join('|')], (v) => v[0] === 1 && v[1] === '');
+  await page.close();
+});
+
+
+// ---------------------------------------------------------------- 16. the phone put the app to sleep in the middle of the work
+cases.push(async () => {
+  const job = (equation) => ({ 'df.fullSolution.job': { id: 'resp_from_before', equation, started: Date.now() - 90000, stage: 'astra', paid: false } });
+  let { page, calls } = await openPage({ fixture: 'fixture_linear_tan.json', app: true, query: APP_QUERY, viewport: phone, kept: job("y' = 0.5*x*y") });
+  await page.waitForSelector('#solutionBox .sol-verdict', { timeout: 40000 });
+  expect('16 the same equation: the wait goes on, and nothing is asked twice', [calls.post, await page.evaluate(() => window.news)], (v) => v[0] === 0 && /^working 9\d,ready$/.test(v[1].join()));
+  await page.close();
+  ({ page, calls } = await openPage({ fixture: 'fixture_linear_tan.json', app: true, query: APP_QUERY, viewport: phone, kept: job("y' = x") }));
+  await page.waitForSelector('#solutionClock', { timeout: 10000 });
+  expect('16 another equation: the one that is asked for now', [calls.post, calls.body && calls.body.equation, (await read(page)).text], (v) => v[0] === 1 && v[1] === "y' = 0.5*x*y" && /Your equation:\s+y' = 0\.5\*x\*y/.test(v[2]));
+  await page.close();
+  ({ page, calls } = await openPage({ fixture: 'fixture_linear_tan.json', viewport: phone, kept: job("y' = x") }));
+  await page.waitForSelector('#fullSolutionBtn.busy', { timeout: 10000 });
+  expect('16 on the public page the wait goes on, whatever is typed', calls.post, 0);
+  await page.close();
+});
+cases.push(async () => {
+  const { page } = await openPage({ fixture: 'fixture_linear_tan.json', app: true, query: APP_QUERY, viewport: phone, answer: (m) => m === 'POST' ? { status: 429, body: { error: 'You have already had your 3 free solutions for today. You can ask for more tomorrow.' } } : null });
+  await page.waitForFunction(() => /3 free solutions/.test(document.getElementById('solutionBox').innerText), { timeout: 10000 });
+  expect('17 the free solutions of the day are over: said in words, and the app knows', [await page.evaluate(() => window.news), (await read(page)).text], (v) => v[0].join() === 'failed' && /No more free solutions today/.test(v[1]) && !/wrong/.test(v[1]));
   await page.close();
 });
 

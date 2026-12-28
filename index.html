@@ -288,6 +288,8 @@
     #solutionBox .sol-verdict.unk { background: #fffbeb; color: #92400e; border-color: #d97706; }
     #solutionBox .sol-sub { font-weight: 700; margin: 12px 0 4px; }
     #solutionBox .sol-scroll { overflow-x: auto; }
+    /* What is wider than the screen fades out at the right until it is pushed to its end. */
+    #solutionBox .more { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); }
     #solutionBox table.sol-table { border-collapse: collapse; margin: 4px 0 6px; font-size: 14px; }
     #solutionBox table.sol-table th, #solutionBox table.sol-table td {
       padding: 4px 14px 4px 0; text-align: left; border-bottom: 1px solid #d1d5db; white-space: nowrap;
@@ -1666,8 +1668,9 @@
     const inApp = document.documentElement.classList.contains('in-app');
     const appHeaders = inApp ? { 'X-Direction-Field-App': decodeURIComponent(location.hash.slice(1)) } : {};
     function tellApp(news) { if (inApp && window.DFApp) window.DFApp.postMessage(news); }
+    if (inApp) showMessage('One moment ...', false);
     async function startInApp() {
-      showMessage('One moment ...', false);
+      if (solving) { showWorking(); return; }               // it was on its way when the app was closed
       const access = await asked;
       if (access === 'free') fullSolutionBtn.click();
       else if (access) notInApp();
@@ -1770,8 +1773,9 @@
       solutionPanel.scrollTop = 0;
       return solutionBox;
     }
-    function showMessage(text, isError) {
-      openDialog(isError ? 'Something went wrong' : 'Full solution', isError).appendChild(node('p', '', text));
+    function showMessage(text, isError, title) {
+      if (isError) tellApp('failed');
+      openDialog(title || (isError ? 'Something went wrong' : 'Full solution'), isError && !title).appendChild(node('p', '', text));
     }
 
     const tidyNumber = (v, digits) => !Number.isFinite(v) ? '-' : Math.abs(v) < 1e-9 ? '0' : String(Number(v.toPrecision(digits)));
@@ -1802,6 +1806,22 @@
       if (kind === 'missing') return ['unk', 'A second AI was to check this solution too, but it could not be asked today.'];
       return null;
     }
+
+    // On a phone a long formula is wider than the screen. It is written smaller, down to three
+    // quarters of its size; what is still too wide can be pushed sideways, and its edge says so.
+    function fitToScreen() {
+      const wide = (n) => n.scrollWidth - n.clientWidth - Math.ceil(n.scrollLeft) > 1;
+      solutionBox.querySelectorAll('.sol-math, .sol-scroll').forEach((n) => {
+        if (n.classList.contains('sol-math')) {
+          n.style.fontSize = '';
+          const part = n.clientWidth / n.scrollWidth;
+          if (part < 1) n.style.fontSize = Math.max(0.75, part * 0.99).toFixed(3) + 'em';
+        }
+        n.classList.toggle('more', wide(n));
+        n.onscroll = () => n.classList.toggle('more', wide(n));
+      });
+    }
+    window.addEventListener('resize', () => { if (solutionPanel.classList.contains('open')) fitToScreen(); });
 
     function renderSolution(rec) {
       const s = rec.payload.solution || {}, check = rec.check;
@@ -1903,6 +1923,9 @@
         (rec.payload.by === 'collection' ? 'From the collection of solved exercises of Shir Sivroni'
           : 'Written by ' + modelName(rec.payload.model) + (rec.payload.effort ? ', reasoning effort ' + rec.payload.effort : '')) +
         '. Everything marked "on your device" was computed here from the equation alone.'));
+      // The letters of the formulas arrive a moment later, and then their widths are the true ones.
+      fitToScreen();
+      if (document.fonts) document.fonts.ready.then(fitToScreen);
     }
 
     /* ---- asking for a solution, and waiting for it ---- */
@@ -2074,7 +2097,7 @@
       clearInterval(solvingClock);
       solvingClock = setInterval(tick, 1000);
       tick();
-      tellApp('working');
+      tellApp('working ' + Math.round((Date.now() - started) / 1000));    // and for how many seconds already
       solving.timer = setTimeout(poll, firstPoll);
     }
 
@@ -2091,7 +2114,7 @@
       if (r.status === 402 && data.error === 'payment_required') return 'pay';
       // An exercise of the collection, or an equation that was solved before.
       if (r.ok && data.status === 'done' && data.solution) { arrived(equation, ode, data); return 'done'; }
-      if (!r.ok || !data.id) throw new Error(data.error || 'A solution could not be started. Please try again.');
+      if (!r.ok || !data.id) throw Object.assign(new Error(data.error || 'A solution could not be started. Please try again.'), { title: r.status === 429 ? 'No more free solutions today' : r.status === 409 && !licenceKey ? 'No solution this time' : '' });
       wait(data.id, equation, ode, Date.now(), 3000, data.stage, !!licenceKey);
       showWorking();
       return 'started';
@@ -2105,7 +2128,10 @@
         lastSolution = { equation: last.equation, ode: compileOde(last.equation), payload: last.payload, check: null };
       }
       const job = stored(STORE_JOB);
-      if (job && typeof job.id === 'string' && typeof job.equation === 'string' && Date.now() - job.started < JOB_LIFE) wait(job.id, job.equation, compileOde(job.equation), job.started, 1000, job.stage, job.paid);
+      // The app opens this page for one equation. What was on its way for another one is not
+      // waited for: whoever asks for that one again finds it at the API.
+      const other = inApp && job && job.equation !== String(new URLSearchParams(location.search).get('eq') || '').trim();
+      if (job && !other && typeof job.id === 'string' && typeof job.equation === 'string' && Date.now() - job.started < JOB_LIFE) wait(job.id, job.equation, compileOde(job.equation), job.started, 1000, job.stage, job.paid);
       else store(STORE_JOB, null);
     })();
 
@@ -2212,7 +2238,7 @@
         if (inApp) { if (await startSolution(equation, ode, '') === 'pay') notInApp(); }
         else if (offer.access === 'paid' || await startSolution(equation, ode, '') === 'pay') await openPayWindow(equation, ode);
       } catch (e) {
-        showMessage(e.message, true);
+        showMessage(e.message, true, e.title);
       } finally {
         fullSolutionBtn.disabled = false;
       }
