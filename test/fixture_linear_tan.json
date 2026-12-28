@@ -1,0 +1,81 @@
+{
+ "status": "done",
+ "solution": {
+  "equation_latex": "y' + \\tan(x)\\,y = x\\sin(2x)",
+  "understood": "",
+  "classification": "A first-order linear equation \\(y' + p(x)\\,y = q(x)\\) with \\(p(x)=\\tan x\\) and \\(q(x)=x\\sin 2x\\).",
+  "method": "Integrating factor: multiplying by \\(\\mu(x)=e^{\\int p\\,dx}\\) turns the left side into the derivative of \\(\\mu y\\).",
+  "steps": [
+   {
+    "text": "The integrating factor, on an interval where \\(\\cos x>0\\):",
+    "math": "\\mu(x)=e^{\\int \\tan x\\,dx}=e^{-\\ln(\\cos x)}=\\frac{1}{\\cos x}"
+   },
+   {
+    "text": "Multiply the equation by \\(\\mu\\). The left side becomes an exact derivative, and \\(\\sin 2x = 2\\sin x\\cos x\\) simplifies the right side:",
+    "math": "\\left(\\frac{y}{\\cos x}\\right)' = \\frac{x\\sin 2x}{\\cos x} = 2x\\sin x"
+   },
+   {
+    "text": "Integrate by parts with \\(u=2x\\), \\(dv=\\sin x\\,dx\\):",
+    "math": "\\int 2x\\sin x\\,dx = -2x\\cos x + \\int 2\\cos x\\,dx = -2x\\cos x + 2\\sin x + C"
+   },
+   {
+    "text": "Therefore",
+    "math": "\\frac{y}{\\cos x} = -2x\\cos x + 2\\sin x + C"
+   },
+   {
+    "text": "Multiply by \\(\\cos x\\) and use \\(2\\sin x\\cos x=\\sin 2x\\):",
+    "math": "y = C\\cos x - 2x\\cos^2 x + \\sin 2x"
+   }
+  ],
+  "has_closed_form": true,
+  "final_answer": {
+   "latex": "y = C\\cos x - 2x\\cos^{2}x + \\sin 2x",
+   "remark": "The formula is defined for every \\(x\\); it solves the equation wherever \\(\\cos x\\neq 0\\)."
+  },
+  "general_solution": {
+   "C_of_x_and_y": "y/cos(x) + 2*x*cos(x) - 2*sin(x)",
+   "y_of_x_and_C": "C*cos(x) - 2*x*cos(x)^2 + sin(2*x)"
+  },
+  "check_substitution": [
+   {
+    "text": "Differentiate the solution:",
+    "math": "y' = -C\\sin x - 2\\cos^2 x + 4x\\cos x\\sin x + 2\\cos 2x"
+   },
+   {
+    "text": "Compute the second term of the left side:",
+    "math": "\\tan x\\cdot y = C\\sin x - 2x\\sin x\\cos x + 2\\sin^2 x"
+   },
+   {
+    "text": "Add. The terms with \\(C\\) cancel, and \\(-2\\cos^2x+2\\sin^2x=-2\\cos 2x\\) cancels \\(2\\cos 2x\\):",
+    "math": "y' + \\tan x\\cdot y = 2x\\sin x\\cos x = x\\sin 2x"
+   }
+  ],
+  "check_numeric": [
+   {
+    "text": "Take \\(C=1\\) and \\(x=0.7\\).",
+    "math": "y = \\cos 0.7 - 1.4\\cos^2 0.7 + \\sin 1.4 = 0.9313149"
+   },
+   {
+    "text": "From the solution:",
+    "math": "y' = -0.0946209"
+   },
+   {
+    "text": "From the equation, \\(y' = x\\sin 2x - \\tan x\\cdot y\\):",
+    "math": "0.7\\cdot\\sin 1.4 - \\tan 0.7\\cdot 0.9313149 = -0.0946209"
+   }
+  ],
+  "domain": "The equation is defined where \\(\\tan x\\) is: \\(x\\neq \\tfrac{\\pi}{2}+k\\pi\\). The solution formula is defined for all \\(x\\).",
+  "irreversible_steps": "None. The equation was multiplied by \\(1/\\cos x\\), which is defined and non-zero on each interval of the domain; nothing was divided by an expression in \\(y\\).",
+  "existence_uniqueness": "With \\(f(x,y)=x\\sin 2x-\\tan x\\cdot y\\), both \\(f\\) and \\(\\partial f/\\partial y=-\\tan x\\) are continuous on every strip \\(-\\tfrac{\\pi}{2}+k\\pi<x<\\tfrac{\\pi}{2}+k\\pi\\), so exactly one solution passes through each point of a strip. On the lines \\(x=\\tfrac{\\pi}{2}+k\\pi\\) the hypotheses fail: every curve of the family meets them at \\(y=0\\).",
+  "singular_solutions": [],
+  "notes": "All solution curves pass through the points \\(\\left(\\tfrac{\\pi}{2}+k\\pi,\\,0\\right)\\), which is why the curves on the page pinch together there."
+ },
+ "usage": {
+  "input_tokens": 0,
+  "cached_tokens": 0,
+  "output_tokens": 0,
+  "reasoning_tokens": 0
+ },
+ "model": "TEST FIXTURE (written by hand)",
+ "effort": "none"
+}

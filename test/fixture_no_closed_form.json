@@ -1,0 +1,48 @@
+{
+ "status": "done",
+ "solution": {
+  "equation_latex": "y' = x^{2} + y^{2}",
+  "understood": "Only a right-hand side was given, so the equation is read as \\(y' = x^{2}+y^{2}\\).",
+  "classification": "A first-order Riccati equation.",
+  "method": "The substitution \\(y=-u'/u\\) turns it into a linear equation of second order.",
+  "steps": [
+   {
+    "text": "Substitute \\(y=-u'/u\\) and cancel the squared terms:",
+    "math": "-\\frac{u''}{u}+\\left(\\frac{u'}{u}\\right)^{2}=x^{2}+\\left(\\frac{u'}{u}\\right)^{2}\\quad\\Longrightarrow\\quad u''+x^{2}u=0"
+   },
+   {
+    "text": "The solutions of this linear equation are Bessel functions of order \\(1/4\\). They are not elementary functions.",
+    "math": ""
+   }
+  ],
+  "has_closed_form": false,
+  "final_answer": {
+   "latex": "y=-\\frac{u'}{u},\\qquad u''+x^{2}u=0",
+   "remark": "There is no solution in elementary functions."
+  },
+  "general_solution": {
+   "C_of_x_and_y": null,
+   "y_of_x_and_C": null
+  },
+  "check_substitution": [
+   {
+    "text": "With \\(u''=-x^{2}u\\):",
+    "math": "y'=-\\frac{u''}{u}+\\left(\\frac{u'}{u}\\right)^{2}=x^{2}+y^{2}"
+   }
+  ],
+  "check_numeric": [],
+  "domain": "The equation is defined in the whole plane. Every solution blows up at a finite \\(x\\).",
+  "irreversible_steps": "Division by \\(u\\); a zero of \\(u\\) is a pole of \\(y\\).",
+  "existence_uniqueness": "Everywhere: \\(f\\) and \\(\\partial f/\\partial y=2y\\) are continuous.",
+  "singular_solutions": [],
+  "notes": ""
+ },
+ "usage": {
+  "input_tokens": 0,
+  "cached_tokens": 0,
+  "output_tokens": 0,
+  "reasoning_tokens": 0
+ },
+ "model": "TEST FIXTURE (written by hand)",
+ "effort": "none"
+}

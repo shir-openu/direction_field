@@ -1,0 +1,444 @@
+// node test/page.test.mjs [folder for screenshots]
+// Opens the real page in a windowless browser, answers the API calls with a fixture, presses
+// the gold button with a real click, and reports what the student would see: the wait, the
+// solution in its coloured boxes, and the verdict of the numeric check made on the device.
+//
+// The API is not called: its two requests are intercepted. Nothing opens on the screen.
+// Needs puppeteer and Edge on this computer (set PUPPETEER_DIR / BROWSER_EXE to point elsewhere).
+import { createRequire } from 'node:module';
+import { createServer } from 'node:http';
+import { readFileSync, mkdirSync, existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+const require = createRequire(import.meta.url);
+const puppeteer = require(process.env.PUPPETEER_DIR || 'D:/Dropbox/1PIPELINES1/FLUTTER_DIRECTION_FIELD_PHONE_APP/FLUTTER_1/DIRECTION_FIELD_MOB/node_modules/puppeteer');
+const EXE = process.env.BROWSER_EXE || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const SHOTS = path.resolve(process.argv[2] || path.join(ROOT, 'test', 'shots'));
+mkdirSync(SHOTS, { recursive: true });
+
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json' };
+const server = createServer((req, res) => {
+  const file = path.join(ROOT, decodeURIComponent(req.url.split('?')[0]).replace(/^\/+/, '') || 'index.html');
+  if (!file.startsWith(ROOT) || !existsSync(file)) { res.writeHead(404); res.end(); return; }
+  res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream' });
+  res.end(readFileSync(file));
+});
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const base = 'http://127.0.0.1:' + server.address().port;
+
+let failed = 0;
+const expect = (name, got, want) => {
+  const ok = typeof want === 'function' ? want(got) : got === want;
+  if (!ok) failed++;
+  console.log((ok ? 'ok   ' : 'FAIL ') + name + (ok ? '' : '   got ' + JSON.stringify(got)));
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const browser = await puppeteer.launch({ executablePath: EXE, headless: 'new', args: ['--window-size=1500,1000'], defaultViewport: { width: 1500, height: 1000 } });
+
+// A page with the API answered from a fixture. answer(calls) may return a whole response to
+// stand in for the usual one.
+async function openPage({ fixture, pollsBeforeDone = 2, viewport, theme, answer, offer = { access: 'free', price: '' } }) {
+  // A context of its own: nothing that is kept on the device is shared between the cases.
+  const page = await (await browser.createBrowserContext()).newPage();
+  if (viewport) await page.setViewport(viewport);
+  const errors = [];
+  // MathQuill needs jQuery, which the page never loaded: its error is as old as the page and
+  // the page falls back to the plain field. Only errors from anywhere else count here.
+  page.on('pageerror', (e) => { if (!/mathquill/.test(String(e.stack))) errors.push(e.message); });
+  const calls = { post: 0, get: 0, body: null, log: [] };
+  await page.setRequestInterception(true);
+  page.on('request', (req) => {
+    const url = req.url();
+    const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' };
+    if (url.startsWith('https://direction-field.vercel.app/api/')) {
+      if (req.method() === 'OPTIONS') return req.respond({ status: 200, headers: cors });
+      const json = (status, body) => req.respond({ status, headers: cors, contentType: 'application/json', body: typeof body === 'string' ? body : JSON.stringify(body) });
+      if (url.endsWith('?info=1')) return json(200, offer);
+      if (req.method() === 'POST') { calls.post++; calls.body = JSON.parse(req.postData()); calls.log.push([url.split('/api/')[1], calls.body]); } else calls.get++;
+      const special = answer && answer(req.method(), calls, url);
+      if (special) return json(special.status, special.body);
+      if (req.method() === 'POST') return json(202, { id: 'resp_test_1', status: 'working', model: 'TEST', effort: 'none' });
+      return json(200, calls.get > pollsBeforeDone ? readFileSync(path.join(ROOT, 'test', fixture), 'utf8') : { status: 'working' });
+    }
+    if (url.includes('beacon.js')) return req.abort();      // the visit counter must not count tests
+    return req.continue();
+  });
+  // Every case starts with nothing kept on the device from the case before it.
+  await page.goto(base + '/index.html', { waitUntil: 'domcontentloaded' });
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(base + '/index.html', { waitUntil: 'networkidle2' });
+  await page.waitForFunction(() => window.katex && window.DFCheck, { timeout: 20000 });
+  if (theme === 'light') await page.click('#themeToggle');
+  return { page, calls, errors };
+}
+async function type(page, equation) {
+  await page.evaluate((eq) => {
+    const el = document.getElementById('plain') || document.getElementById('inputRaw');
+    el.value = eq;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  }, equation);
+  await sleep(300);
+}
+const read = (page) => page.evaluate(() => {
+  const box = document.getElementById('solutionBox');
+  const text = (sel) => [...box.querySelectorAll(sel)].map((n) => n.innerText.trim());
+  const verdict = box.querySelector('.sol-verdict');
+  return {
+    open: document.getElementById('solutionPanel').classList.contains('open'),
+    text: box.innerText,
+    verdict: verdict ? verdict.innerText : '', verdictClass: verdict ? verdict.className : '',
+    labels: text('.sol-label'), katex: box.querySelectorAll('.katex').length, katexErrors: box.querySelectorAll('.katex-error').length,
+    tables: [...box.querySelectorAll('table.sol-table')].map((t) => [...t.rows].map((r) => [...r.cells].map((c) => c.innerText))),
+    background: getComputedStyle(box).backgroundColor, font: getComputedStyle(box).fontFamily,
+    boxColours: [...box.querySelectorAll('.sol-box')].map((b) => getComputedStyle(b).borderLeftColor + ' ' + getComputedStyle(b).backgroundColor),
+    tested: (box.querySelector('.sol-code') || {}).innerText || '',
+    foot: (box.querySelector('.sol-foot') || {}).innerText, scripts: box.querySelectorAll('script').length,
+    buttonLabel: document.getElementById('fullSolutionLabel').textContent,
+    height: box.scrollHeight, widest: Math.max(...[...box.querySelectorAll('.sol-scroll')].map((w) => w.scrollWidth - w.clientWidth), 0),
+  };
+});
+async function shot(page, name, width) {
+  const seen = await read(page);
+  await page.setViewport({ width, height: Math.min(9000, seen.height + 120) });
+  const file = path.join(SHOTS, name + '.png');
+  await (await page.$('#solutionBox')).screenshot({ path: file });
+  console.log('     screenshot: ' + file);
+}
+
+// Each case has a page and a device of its own, so all of them run at the same time.
+const cases = [];
+
+// ---------------------------------------------------------------- 1. a true solution
+cases.push(async () => {
+  const { page, calls, errors } = await openPage({ fixture: 'fixture_linear_tan.json' });
+  const label0 = await page.$eval('#fullSolutionLabel', (n) => n.textContent);
+  await page.click('#fullSolutionBtn');
+  await page.waitForSelector('#solutionClock', { timeout: 10000 });
+  const waiting = await read(page);
+  const sand = () => page.evaluate(() => ['.upper', '.lower'].map((c) => new DOMMatrix(getComputedStyle(document.querySelector('.sol-glass ' + c)).transform).m42));
+  const sand1 = await sand();
+  await sleep(700);
+  const sand2 = await sand();
+  await page.screenshot({ path: path.join(SHOTS, 'linear_1_waiting.png') });
+  await page.waitForSelector('#solutionBox .sol-verdict', { timeout: 40000 });
+  await sleep(300);
+  const seen = await read(page);
+  expect('1 no script error on the page', errors, (e) => e.length === 0);
+  expect('1 the button says it is free', label0, (t) => /free/i.test(t) && !/\$/.test(t));
+  expect('1 the request carries the equation and three points, and no key', calls.body, (b) => b && /tan/.test(b.equation) && Array.isArray(b.points) && b.points.length === 3 && !('licenceKey' in b));
+  expect('1 the button says what is free', label0, 'Get the full solution for free');
+  expect('1 the wait is shown, with a clock and what is being done now', waiting.text, (t) => /Your free solution is on its way/.test(t) && /\b0:0\d\b/.test(t) && /The AI is solving your equation\./.test(t));
+  expect('1 it says that it can take several minutes, and that nobody was forgotten', waiting.text, (t) => /can take several minutes/.test(t) && /not been forgotten/.test(t) && /opens by itself/.test(t));
+  expect('1 the sand of the hourglass runs: down in the upper glass, up in the lower one', [sand1, sand2], ([a, b]) => b[0] !== a[0] && b[1] !== a[1]);
+  expect('1 the button counts the time while waiting', waiting.buttonLabel, (t) => /^Solving 0:0\d$/.test(t));
+  expect('1 it polled until done', calls.get, (n) => n >= 3);
+  expect('1 verdict: agrees', seen.verdictClass + ' | ' + seen.verdict, (t) => /\bok\b/.test(t) && /agrees with a numeric solution/.test(t));
+  expect('1 boxes in order', seen.labels.join(' / '), 'Final answer / Check by substitution / Numeric check / Domain, existence and uniqueness, approximations');
+  expect('1 box colours are those of the solution pages', seen.boxColours.join(' ; '),
+    'rgb(234, 88, 12) rgb(255, 247, 237) ; rgb(22, 163, 74) rgb(240, 253, 244) ; rgb(14, 165, 233) rgb(240, 249, 255) ; rgb(0, 158, 150) rgb(239, 252, 250)');
+  expect('1 white sheet, Arial', seen.background + ' ' + seen.font, (t) => t.startsWith('rgb(255, 255, 255)') && /Arial/.test(t));
+  expect('1 mathematics rendered, none failed', [seen.katex, seen.katexErrors], (v) => v[0] > 20 && v[1] === 0);
+  expect('1 slope table: two rows for each point, every difference tiny', seen.tables[0], (t) => t && t.length === 7 && t.slice(1).every((row) => Number(row[3]) < 1e-6));
+  expect('1 slope table: the second row of each point is a real test (slope not 0)', seen.tables[0], (t) => t.slice(1).filter((row) => Math.abs(Number(row[2])) > 0.01).length === 3);
+  expect('1 curve table: three points agree, step 0.02, ratio near 16', seen.tables[1], (t) => t && t.length === 4 && t.slice(1).every((row) => row[1] === 'agrees' && row[3] === '0.02' && Number(row[6]) > 10 && Number(row[6]) < 22));
+  expect('1 the formula that was tested is shown', seen.tested, (t) => /C = y\/cos\(x\)/.test(t) && /y = C\*cos\(x\)/.test(t));
+  expect('1 the footer says who wrote it and what was computed here', seen.foot, (t) => /TEST FIXTURE/.test(t) && /on your device/.test(t));
+  expect('1 nothing from the answer became a script', seen.scripts, 0);
+  expect('1 the button is back to its label', seen.buttonLabel, label0);
+  await shot(page, 'linear_2_solution', 1500);
+
+  // A second press with the same equation must not ask the API again.
+  await page.keyboard.press('Escape');
+  expect('1 Escape closes the dialog', (await read(page)).open, false);
+  await page.click('#fullSolutionBtn');
+  await page.waitForSelector('#solutionBox .sol-verdict', { timeout: 5000 });
+  expect('1 the same equation is not asked for twice', calls.post, 1);
+  await page.close();
+});
+
+// ---------------------------------------------------------------- 2. a singular solution, bright view, phone width
+cases.push(async () => {
+  const { page, errors } = await openPage({ fixture: 'fixture_singular_y2.json', viewport: { width: 420, height: 900 }, theme: 'light' });
+  await type(page, 'y^2');
+  await page.click('#fullSolutionBtn');
+  await page.waitForSelector('#solutionBox .sol-verdict', { timeout: 40000 });
+  await sleep(300);
+  const seen = await read(page);
+  expect('2 no script error on the page', errors, (e) => e.length === 0);
+  expect('2 verdict: agrees', seen.verdict, (t) => /agrees with a numeric solution/.test(t));
+  expect('2 the violet box is there', seen.labels[seen.labels.length - 1] + ' ' + seen.boxColours[seen.boxColours.length - 1], 'Singular solution rgb(124, 58, 237) rgb(245, 243, 255)');
+  expect('2 the singular solution was tested on the device', seen.text, (t) => /it satisfies the equation at 61 values of x/.test(t));
+  expect('2 mathematics rendered, none failed', [seen.katex, seen.katexErrors], (v) => v[0] > 8 && v[1] === 0);
+  expect('2 on a phone the result column is in view without scrolling', await page.evaluate(() => {
+    const cell = document.querySelectorAll('#solutionBox table.sol-table')[1].rows[1].cells[1].getBoundingClientRect();
+    const wrap = document.querySelectorAll('#solutionBox .sol-scroll')[1].getBoundingClientRect();
+    return cell.right <= wrap.right + 1;
+  }), true);
+  await shot(page, 'singular_phone_2_solution', 420);
+  await page.close();
+});
+
+// ---------------------------------------------------------------- 3. a wrong formula must be called wrong
+cases.push(async () => {
+  const { page, errors } = await openPage({ fixture: 'fixture_wrong_formula.json' });
+  await type(page, 'y + x');
+  await page.click('#fullSolutionBtn');
+  await page.waitForSelector('#solutionBox .sol-verdict', { timeout: 40000 });
+  await sleep(300);
+  const seen = await read(page);
+  expect('3 no script error on the page', errors, (e) => e.length === 0);
+  expect('3 verdict: does NOT agree, in the red class', seen.verdictClass + ' | ' + seen.verdict, (t) => /\bbad\b/.test(t) && /does NOT agree/.test(t));
+  expect('3 every point says DOES NOT AGREE', seen.tables[seen.tables.length - 1], (t) => t.slice(1).every((row) => row[1] === 'DOES NOT AGREE'));
+  expect('3 the slopes are shown to differ', seen.tables[0], (t) => t.slice(1).every((row) => Number(row[3]) > 0.1));
+  await shot(page, 'wrong_2_solution', 1500);
+  await page.close();
+});
+
+// ---------------------------------------------------------------- 4. a reload in the middle of the wait
+cases.push(async () => {
+  const { page, calls, errors } = await openPage({ fixture: 'fixture_linear_tan.json', pollsBeforeDone: 3 });
+  await page.click('#fullSolutionBtn');
+  await page.waitForSelector('#solutionClock', { timeout: 10000 });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await sleep(600);
+  const after = await read(page);
+  expect('4 after a reload the button is still counting', after.buttonLabel, (t) => /^Solving \d:\d\d$/.test(t));
+  expect('4 and the dialog is not forced open while waiting', after.open, false);
+  await page.waitForSelector('#solutionBox .sol-verdict', { timeout: 40000 });
+  const done = await read(page);
+  expect('4 the solution opens by itself when it is ready', done.open && /agrees with a numeric solution/.test(done.verdict), true);
+  expect('4 it was asked for once only', calls.post, 1);
+  await page.reload({ waitUntil: 'networkidle2' });
+  const gets = calls.get;
+  await page.click('#fullSolutionBtn');
+  await page.waitForSelector('#solutionBox .sol-verdict', { timeout: 10000 });
+  expect('4 after another reload the solution is still on the device: no call at all', [calls.post, calls.get - gets], (v) => v[0] === 1 && v[1] === 0);
+  expect('4 no script error on the page', errors, (e) => e.length === 0);
+  await page.close();
+});
+
+// ---------------------------------------------------------------- 5. what the student is told when it cannot be done
+cases.push(async () => {
+  let { page } = await openPage({ fixture: 'fixture_linear_tan.json', answer: (method) => method === 'POST' ? { status: 429, body: { error: 'You have already had your 3 free solutions for today. You can ask for more tomorrow.' } } : null });
+  await page.click('#fullSolutionBtn');
+  await page.waitForFunction(() => /Something went wrong/.test(document.getElementById('solutionBox').innerText), { timeout: 10000 });
+  let seen = await read(page);
+  expect('5 the daily limit is said in words', seen.text, (t) => /your 3 free solutions for today/.test(t));
+  expect('5 and the button is usable again', await page.$eval('#fullSolutionBtn', (b) => !b.disabled && !b.classList.contains('busy')), true);
+  await page.close();
+
+  ({ page } = await openPage({ fixture: 'fixture_linear_tan.json', answer: (method) => method === 'GET' ? { status: 200, body: { status: 'failed', error: 'This equation needed more work than one solution is allowed. Try writing it in a simpler form.' } } : null }));
+  await page.click('#fullSolutionBtn');
+  await page.waitForFunction(() => /No solution this time/.test(document.getElementById('solutionBox').innerText), { timeout: 15000 });
+  seen = await read(page);
+  expect('5 a solution that failed is said in words', seen.text, (t) => /needed more work/.test(t));
+  expect('5 and nothing is left waiting', [seen.buttonLabel, await page.evaluate(() => localStorage.getItem('df.fullSolution.job'))], (v) => /free/.test(v[0]) && v[1] === null);
+  await page.close();
+
+  let posts = 0;
+  ({ page } = await openPage({ fixture: 'fixture_linear_tan.json', answer: (method) => { if (method === 'POST') posts++; return null; } }));
+  await type(page, 'y + )x(');
+  await page.click('#fullSolutionBtn');
+  await sleep(500);
+  seen = await read(page);
+  expect('5 an equation the page cannot read is not sent', [posts, /I did not expect "\)" here\./.test(seen.text)], (v) => v[0] === 0 && v[1] === true);
+  await page.close();
+});
+
+// ---------------------------------------------------------------- 6. an equation without a closed-form solution
+cases.push(async () => {
+  const { page, errors } = await openPage({ fixture: 'fixture_no_closed_form.json' });
+  await type(page, 'x^2 + y^2');
+  await page.click('#fullSolutionBtn');
+  await page.waitForSelector('#solutionBox .sol-verdict', { timeout: 40000 });
+  await sleep(300);
+  const seen = await read(page);
+  expect('6 no script error on the page', errors, (e) => e.length === 0);
+  expect('6 verdict: nothing to check, in the amber class - not green, not red', seen.verdictClass + ' | ' + seen.verdict, (t) => /\bunk\b/.test(t) && /no closed-form formula/.test(t));
+  expect('6 boxes: answer, substitution, domain - no numeric box without numbers', seen.labels.join(' / '), 'Final answer / Check by substitution / Domain, existence and uniqueness, approximations');
+  expect('6 no table of dashes: one sentence instead', [seen.tables.length, /There is no formula to compare with here/.test(seen.text)], (v) => v[0] === 0 && v[1] === true);
+  expect('6 no formula is claimed to have been tested', seen.tested, '');
+  expect('6 mathematics rendered, none failed', [seen.katex, seen.katexErrors], (v) => v[0] > 5 && v[1] === 0);
+  await shot(page, 'no_closed_form_2_solution', 1500);
+  await page.close();
+});
+
+// ---------------------------------------------------------------- 7. a second AI
+cases.push(async () => {
+  const payload = JSON.parse(readFileSync(path.join(ROOT, 'test', 'fixture_linear_tan.json'), 'utf8'));
+  const asked = [];
+  // Astra works, then Claude checks (under a new id), then the solution is there.
+  const twoModels = (end) => (method, calls) => {
+    if (method === 'POST') return { status: 202, body: { id: 'resp_test_1', status: 'working', stage: 'astra' } };
+    if (calls.get === 1) return { status: 200, body: { status: 'working', id: 'resp_test_1', stage: 'astra' } };
+    if (calls.get <= 3) return { status: 200, body: { status: 'working', id: 'resp_test_1~sesn_test_1', stage: 'claude_checks' } };
+    return { status: 200, body: { ...payload, id: 'resp_test_1~sesn_test_1', ...end } };
+  };
+  let { page, errors } = await openPage({ fixture: 'fixture_linear_tan.json', answer: twoModels({ by: 'astra', model: 'gpt-6.2-astra', effort: 'max', second: { result: 'approved' }, second_model: 'claude-opus-5-5' }) });
+  page.on('request', (req) => { const m = /full-solution\?id=(.*)$/.exec(req.url()); if (m) asked.push(decodeURIComponent(m[1])); });
+  await page.click('#fullSolutionBtn');
+  await page.waitForFunction(() => /A second AI is checking it now/.test((document.getElementById('solutionNow') || {}).textContent), { timeout: 20000 });
+  expect('7 the wait says that a second AI is checking now', true, true);
+  await page.screenshot({ path: path.join(SHOTS, 'second_ai_1_checking.png') });
+  expect('7 the new id is kept for a reload', await page.evaluate(() => JSON.parse(localStorage.getItem('df.fullSolution.job'))), (j) => j.id === 'resp_test_1~sesn_test_1' && j.stage === 'claude_checks');
+  await page.waitForSelector('#solutionBox .sol-verdict', { timeout: 40000 });
+  await sleep(300);
+  let seen = await read(page);
+  expect('7 it goes on asking with the new id', asked.at(-1), 'resp_test_1~sesn_test_1');
+  expect('7 confirmed: said at the top, with the name of the second AI', seen.text, (t) => /A second AI \(Claude Opus 5\.5\) solved the exercise on its own and confirms this solution\./.test(t));
+  expect('7 the footer names who wrote it', seen.foot, (t) => /^Written by GPT-6\.2 Astra, reasoning effort max\./.test(t));
+  expect('7 no script error on the page', errors, (e) => e.length === 0);
+  await shot(page, 'second_ai_2_confirmed', 900);
+  await page.close();
+
+  ({ page, errors } = await openPage({ fixture: 'fixture_linear_tan.json', answer: twoModels({ by: 'claude', model: 'claude-opus-5-5', effort: 'max', second: { result: 'corrected' }, first_model: 'gpt-6.2-astra' }) }));
+  await page.click('#fullSolutionBtn');
+  await page.waitForSelector('#solutionBox .sol-verdict', { timeout: 40000 });
+  seen = await read(page);
+  expect('7 corrected: said, and the footer names Claude', [seen.text, seen.foot], ([t, f]) => /checked the first solution and corrected it/.test(t) && /^Written by Claude Opus 5\.5/.test(f));
+  await page.close();
+
+  ({ page, errors } = await openPage({ fixture: 'fixture_linear_tan.json', answer: twoModels({ by: 'astra', model: 'gpt-6.2-astra', effort: 'max', second: { result: 'missing' } }) }));
+  await page.click('#fullSolutionBtn');
+  await page.waitForSelector('#solutionBox .sol-verdict', { timeout: 40000 });
+  seen = await read(page);
+  expect('7 a second opinion that could not be had is said, in amber', await page.evaluate(() => [...document.querySelectorAll('#solutionBox .sol-verdict')].map((n) => n.className + ' | ' + n.innerText)), (v) => v.length === 2 && /\bunk\b/.test(v[1]) && /could not be asked today/.test(v[1]));
+  await page.close();
+});
+
+// ---------------------------------------------------------------- 8. the wait on a phone, and the button there
+cases.push(async () => {
+  const { page, errors } = await openPage({ fixture: 'fixture_linear_tan.json', viewport: { width: 390, height: 800, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }, pollsBeforeDone: 99 });
+  const seenButton = await page.evaluate(() => { const b = document.getElementById('fullSolutionBtn'); const r = b.getBoundingClientRect(); return { left: r.left, right: r.right, width: innerWidth, lines: Math.round(document.getElementById('fullSolutionLabel').getBoundingClientRect().height / parseFloat(getComputedStyle(b).lineHeight) || 1) }; });
+  expect('8 the button fits the phone screen', seenButton, (b) => b.left >= 0 && b.right <= b.width + 0.5);
+  await page.evaluate(() => document.getElementById('fullSolutionBtn').click());
+  await page.waitForSelector('#solutionClock', { timeout: 10000 });
+  await sleep(1500);
+  await page.screenshot({ path: path.join(SHOTS, 'phone_waiting.png') });
+  expect('8 the wait fits the phone screen', await page.evaluate(() => { const b = document.getElementById('solutionBox'); return [b.scrollWidth - b.clientWidth, document.documentElement.scrollWidth - innerWidth]; }), (v) => v[0] <= 0 && v[1] <= 0);
+  expect('8 no script error on the page', errors, (e) => e.length === 0);
+  await page.close();
+});
+
+// ---------------------------------------------------------------- 9. the button is pressed while the opening demonstration runs
+// The demonstration drags a point and types equations by itself. What is asked for must be a
+// whole equation and points that somebody could have chosen, never a frame of the animation.
+cases.push(async () => {
+  const { page, calls, errors } = await openPage({ fixture: 'fixture_linear_tan.json', pollsBeforeDone: 99 });
+  await page.waitForSelector('#introCursor.visible', { timeout: 30000 });
+  await sleep(1500);                                                         // the blue point is being dragged now
+  await page.evaluate(() => document.getElementById('fullSolutionBtn').click());
+  await page.waitForSelector('#solutionClock', { timeout: 10000 });
+  expect('9 pressed during the drag: the points are whole, not a frame of the animation', calls.body && calls.body.points, (v) => v && v.length === 3 && v.flat().every((n) => Math.abs(n * 2 - Math.round(n * 2)) < 1e-9));
+  expect('9 the demonstration has ended', await page.evaluate(() => document.getElementById('introCursor').classList.contains('visible')), false);
+  expect('9 no script error on the page', errors, (e) => e.length === 0);
+  await page.close();
+});
+cases.push(async () => {
+  const { page, calls } = await openPage({ fixture: 'fixture_linear_tan.json', pollsBeforeDone: 99 });
+  // the demonstration types "sin(y') = x" letter by letter
+  await page.waitForFunction(() => /^sin\(y$|^sin\(y'$|^sin\(y'\)$/.test(document.getElementById('plain')?.value || [...document.querySelectorAll('input, textarea')].map((n) => n.value).find((v) => /^sin\(y/.test(v)) || ''), { timeout: 50000, polling: 10 });
+  await page.evaluate(() => document.getElementById('fullSolutionBtn').click());
+  await page.waitForSelector('#solutionClock', { timeout: 10000 });
+  expect('9 pressed while an equation is being typed: a whole equation is asked for', calls.body && calls.body.equation, "sin(y') = x");
+  await page.close();
+});
+
+// ---------------------------------------------------------------- 10. the public page: a solution has its price
+const SHOP = { url: 'https://shirsivron.gumroad.com/l/ode-solution?wanted=true', price: '$4', ready: false };
+const paidPage = (more, special) => openPage({
+  fixture: 'fixture_linear_tan.json', offer: { access: 'paid', price: '$4' }, ...more,
+  answer: (method, calls, url) => (special && special(method, calls, url)) || (url.endsWith('/api/create-checkout') ? { status: 200, body: SHOP } : method === 'POST' && !calls.body.licenceKey ? { status: 402, body: { error: 'payment_required', price: '$4' } } : null),
+});
+const note = (page) => page.$eval('#payNote', (n) => n.textContent);
+cases.push(async () => {
+  const { page, calls, errors } = await paidPage({}, (method, c, url) => method === 'POST' && !url.endsWith('checkout') && c.body.licenceKey === 'WRONG'
+    ? { status: 402, body: { error: 'That licence key was not recognised. Copy it once more from the receipt, whole.' } } : null);
+  expect('10 the button names the price', await page.$eval('#fullSolutionLabel', (n) => n.textContent), 'Get the full solution - $4');
+  await page.click('#fullSolutionBtn');
+  await page.waitForSelector('#payLink', { timeout: 10000 });
+  let seen = await read(page);
+  expect('10 the window: the price, the promise, and nowhere the word free', seen.text, (t) => /Full solution - \$4/.test(t) && /You pay only for a solution that has been checked/.test(t) && /key is not used up/.test(t) && !/free/i.test(t));
+  expect('10 the equation is shown as mathematics', [seen.katex, seen.katexErrors], (v) => v[0] >= 1 && v[1] === 0);
+  expect('10 the green button is a link to Gumroad in a new tab', await page.$eval('#payLink', (a) => [a.textContent, a.href, a.target, a.rel]), (v) => JSON.stringify(v) === JSON.stringify(['Pay $4 on Gumroad', SHOP.url, '_blank', 'noopener']));
+  expect('10 nothing was asked to be solved', calls.log.map((c) => c[0]).join(), 'create-checkout');
+  await shot(page, 'pay_1_window', 1500);
+  await page.setViewport({ width: 1500, height: 1000 });
+  await page.click('#redeemBtn');
+  expect('10 no key: said, and nothing is sent', [await note(page), calls.log.length], (v) => v[0] === 'Paste the key first.' && v[1] === 1);
+  await page.type('#licenceInput', 'WRONG');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => /not recognised/.test(document.getElementById('payNote').textContent), { timeout: 5000 });
+  expect('10 a wrong key: said, the window stays, the button can be pressed again', await page.evaluate(() => [document.getElementById('licenceInput').value, document.getElementById('redeemBtn').disabled, !!document.getElementById('payLink')]), (v) => v[0] === 'WRONG' && !v[1] && v[2]);
+  await page.evaluate(() => { document.getElementById('licenceInput').value = 'GOOD-KEY'; });
+  await page.click('#redeemBtn');
+  await page.waitForSelector('#solutionClock', { timeout: 5000 });
+  seen = await read(page);
+  expect('10 a good key: the hourglass, without the word free', seen.text, (t) => /Your solution is on its way/.test(t) && !/free/i.test(t));
+  expect('10 the key and the equation went together', calls.log.at(-1), (c) => c[0] === 'full-solution' && c[1].licenceKey === 'GOOD-KEY' && /tan/.test(c[1].equation));
+  await page.waitForSelector('#solutionBox .sol-verdict', { timeout: 40000 });
+  await page.waitForFunction(() => /agrees with a numeric solution/.test(document.getElementById('solutionBox').innerText), { timeout: 40000 });
+  expect('10 the solution opens, and the button has its price again', (await read(page)).buttonLabel, 'Get the full solution - $4');
+  const n = calls.log.length;
+  await page.keyboard.press('Escape');
+  await page.click('#fullSolutionBtn');
+  await page.waitForFunction(() => /agrees with a numeric solution/.test(document.getElementById('solutionBox').innerText), { timeout: 5000 });
+  expect('10 what was bought opens again without paying and without asking', calls.log.length, n);
+  expect('10 no script error on the page', errors, (e) => e.length === 0);
+  await page.close();
+});
+cases.push(async () => {
+  const NONE = 'The AI could not find a solution of this equation that passes the check, so none is shown.';
+  const { page, calls, errors } = await paidPage({ viewport: { width: 420, height: 900 } }, (method) => method === 'GET' ? { status: 200, body: { status: 'failed', error: NONE } } : null);
+  await type(page, "y' = y^2 + erf(x)");
+  await page.click('#fullSolutionBtn');
+  await page.waitForSelector('#payLink', { timeout: 10000 });
+  await shot(page, 'pay_2_window_phone', 420);
+  await page.setViewport({ width: 420, height: 900 });
+  await page.type('#licenceInput', 'GOOD-KEY');
+  await page.click('#redeemBtn');
+  await page.waitForSelector('#solutionClock', { timeout: 5000 });
+  await page.reload({ waitUntil: 'networkidle2' });                        // it was paid for: that is known after a reload too
+  await page.waitForFunction(() => /not charged/.test(document.getElementById('solutionBox').innerText), { timeout: 15000 });
+  expect('11 no solution was found: no charge, and the key is still good', (await read(page)).text, (t) => /^\W*No solution, and no charge/.test(t) && t.includes(NONE) && /You were not charged for this: your key has not been used up/.test(t));
+  await shot(page, 'pay_3_not_charged_phone', 420);
+  await page.setViewport({ width: 420, height: 900 });
+  await page.keyboard.press('Escape');
+  await type(page, 'x*y');
+  await page.click('#fullSolutionBtn');
+  await page.waitForSelector('#payLink', { timeout: 10000 });
+  expect('11 the next equation: the key is filled in, and nothing has to be paid', [await page.$eval('#licenceInput', (n) => n.value), await note(page)], (v) => v[0] === 'GOOD-KEY' && /still good.*nothing to pay/i.test(v[1]));
+  await page.click('#redeemBtn');
+  await page.waitForSelector('#solutionClock', { timeout: 5000 });
+  expect('11 and it is sent with the new equation', calls.log.at(-1)[1], (b) => b.licenceKey === 'GOOD-KEY' && b.equation === 'x*y');
+  expect('11 no script error on the page', errors, (e) => e.length === 0);
+  await page.close();
+});
+cases.push(async () => {
+  let { page } = await paidPage({}, (method, c, url) => url.endsWith('checkout') ? { status: 503, body: { error: 'The solution service has reached its limit for today, so nothing can be bought now. Please come back tomorrow.' } } : null);
+  await page.click('#fullSolutionBtn');
+  await page.waitForFunction(() => /Something went wrong/.test(document.getElementById('solutionBox').innerText), { timeout: 10000 });
+  expect('12 nothing can be delivered today: nobody is sent to pay', [(await read(page)).text, await page.$('#payLink')], (v) => /nothing can be bought now/.test(v[0]) && v[1] === null);
+  await page.close();
+  ({ page } = await paidPage({}, (method, c, url) => url.endsWith('checkout') ? { status: 200, body: { ...SHOP, url: 'https://gumroad.com.example.org/l/x' } } : null));
+  await page.click('#fullSolutionBtn');
+  await page.waitForFunction(() => /Something went wrong/.test(document.getElementById('solutionBox').innerText), { timeout: 10000 });
+  expect('12 an address that is not Gumroad is never offered as the place to pay', await page.$('#payLink'), null);
+  await page.close();
+  ({ page } = await paidPage({}, (method, c, url) => url.endsWith('checkout') ? { status: 200, body: { ...SHOP, ready: true } } : null));
+  await page.click('#fullSolutionBtn');
+  await page.waitForSelector('#payLink', { timeout: 10000 }).catch(async () => console.log('     the window says: ' + (await read(page)).text.slice(0, 300)));
+  expect('12 a solution that is there already: said before paying', (await read(page)).text, (t) => /This solution is ready/.test(t) && !/several minutes/.test(t));
+  await page.close();
+});
+
+const ONLY = Number(process.env.CASE) || 0;        // CASE=12: that one alone
+await Promise.all(cases.map((run, i) => (ONLY && ONLY !== i + 1 ? Promise.resolve() : run()).catch((e) => { failed++; console.log('FAIL case ' + (i + 1) + ' stopped: ' + e.message); })));
+
+await browser.close();
+server.close();
+console.log(failed ? '\nFAILED: ' + failed : '\nALL PASS');
+process.exit(failed ? 1 : 0);

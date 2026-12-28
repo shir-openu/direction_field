@@ -1,0 +1,71 @@
+{
+ "status": "done",
+ "solution": {
+  "equation_latex": "y' = y^{2}",
+  "understood": "Only a right-hand side was given, so the equation is read as \\(y' = y^2\\).",
+  "classification": "A first-order separable equation; it is also autonomous.",
+  "method": "Separation of variables: the right side depends on \\(y\\) only.",
+  "steps": [
+   {
+    "text": "For \\(y\\neq 0\\) divide by \\(y^2\\):",
+    "math": "\\frac{dy}{y^{2}} = dx"
+   },
+   {
+    "text": "Integrate both sides:",
+    "math": "-\\frac{1}{y} = x - C"
+   },
+   {
+    "text": "Solve for \\(y\\):",
+    "math": "y = \\frac{1}{C - x}"
+   }
+  ],
+  "has_closed_form": true,
+  "final_answer": {
+   "latex": "y = \\frac{1}{C - x}",
+   "remark": "Each curve lives on \\(x<C\\) or on \\(x>C\\) and blows up at \\(x=C\\)."
+  },
+  "general_solution": {
+   "C_of_x_and_y": "x + 1/y",
+   "y_of_x_and_C": "1/(C - x)"
+  },
+  "check_substitution": [
+   {
+    "text": "Differentiate:",
+    "math": "y' = \\frac{1}{(C-x)^{2}}"
+   },
+   {
+    "text": "The right side of the equation:",
+    "math": "y^{2} = \\frac{1}{(C-x)^{2}}"
+   }
+  ],
+  "check_numeric": [
+   {
+    "text": "Take \\(C=2\\) and \\(x=0.5\\).",
+    "math": "y = \\frac{1}{2-0.5} = 0.6666667"
+   },
+   {
+    "text": "From the solution and from the equation:",
+    "math": "y' = \\frac{1}{(2-0.5)^{2}} = 0.4444444, \\qquad y^{2} = 0.4444444"
+   }
+  ],
+  "domain": "The equation is defined in the whole plane. The solution \\(y=1/(C-x)\\) is defined for \\(x\\neq C\\).",
+  "irreversible_steps": "One division, by \\(y^{2}\\). It vanishes on \\(y=0\\), and \\(y\\equiv 0\\) is itself a solution - it was set aside by the division.",
+  "existence_uniqueness": "\\(f(x,y)=y^{2}\\) and \\(\\partial f/\\partial y=2y\\) are continuous everywhere, so exactly one solution passes through every point - locally. The solutions with \\(y\\neq 0\\) do not exist for all \\(x\\): they blow up at \\(x=C\\).",
+  "singular_solutions": [
+   {
+    "latex": "y \\equiv 0",
+    "y_of_x": "0",
+    "explanation": "It satisfies \\(y'=0=y^{2}\\), and no value of \\(C\\) gives it: \\(1/(C-x)\\) is never zero. It was lost when dividing by \\(y^{2}\\)."
+   }
+  ],
+  "notes": ""
+ },
+ "usage": {
+  "input_tokens": 0,
+  "cached_tokens": 0,
+  "output_tokens": 0,
+  "reasoning_tokens": 0
+ },
+ "model": "TEST FIXTURE (written by hand)",
+ "effort": "none"
+}

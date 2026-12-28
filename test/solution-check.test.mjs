@@ -1,0 +1,173 @@
+// node test/solution-check.test.mjs
+// The numeric checker must accept true solutions and refuse wrong ones - a checker that
+// passes everything is worse than none. Every case below names what it must say.
+import '../solution-check.js';
+
+const { compile, verify } = globalThis.DFCheck;
+let failed = 0;
+function expect(name, got, want) {
+  const ok = got === want;
+  if (!ok) failed++;
+  console.log((ok ? 'ok   ' : 'FAIL ') + name + (ok ? '' : '   got ' + JSON.stringify(got) + ', want ' + JSON.stringify(want)));
+}
+const explicit = (f) => ({ slope: f, residual: (x, y, m) => m - f(x, y) });
+const view = { xmin: -5, xmax: 5 };
+const three = [[0, 1], [0, 2], [0, -1]];
+const sol = (C_of_x_and_y, y_of_x_and_C, singular = []) =>
+  ({ general_solution: { C_of_x_and_y, y_of_x_and_C }, singular_solutions: singular.map((y_of_x) => ({ y_of_x })) });
+const show = (v) => v.points.map((p) => p.verdict + (p.implicit && p.implicit.ratio ? '(' + p.implicit.ratio.toFixed(1) + ')' : '')).join(' ');
+
+// ---- the parser
+const val = (s, env, vars = ['x', 'y', 'C']) => compile(s, vars)(env);
+expect('parser: precedence', val('1 + 2*3^2', {}), 19);
+expect('parser: -x^2 is -(x^2)', val('-x^2', { x: 3 }), -9);
+expect('parser: 2^-1', val('2^-1', {}), 0.5);
+expect('parser: x^2^3 is x^(2^3)', val('x^2^3', { x: 2 }), 256);
+expect('parser: implicit product 2x(y+1)', val('2x(y+1)', { x: 3, y: 4 }), 30);
+expect('parser: functions', Math.abs(val('ln(abs(x)) + exp(0) + sqrt(4)', { x: -Math.E }) - 4) < 1e-12, true);
+expect('parser: constants', Math.abs(val('sin(pi/2) + e', {}) - (1 + Math.E)) < 1e-12, true);
+expect('parser: 2e is 2*e, 1e3 is 1000', val('2e + 1e3', {}), 2 * Math.E + 1000);
+for (const evil of ['alert(1)', 'x; y', 'constructor', 'x.y', 'window', '(function(){})()', 'x = 1', 'y`1`', 'globalThis', '[1]', '"a"', 'fetch(x)', 'Math.sin(x)', '']) {
+  let threw = false;
+  try { compile(evil, ['x', 'y']); } catch { threw = true; }
+  expect('parser refuses ' + JSON.stringify(evil), threw, true);
+}
+
+// ---- true solutions
+let v = verify(explicit((x, y) => 2 * x * (x * x + y)), sol('(y + x^2 + 1)*exp(-x^2)', 'C*exp(x^2) - x^2 - 1'), three, view);
+expect("y' = 2x(x^2+y), true formula  [" + show(v) + ']', v.status, 'verified');
+expect('   its slope check holds at all three points', v.points.every((p) => p.slope && p.slope.ok), true);
+expect('   its explicit form holds too', v.points.every((p) => p.explicit && p.explicit.verdict === 'ok'), true);
+
+v = verify(explicit((x, y) => y * y), sol('x + 1/y', '1/(C - x)', ['0']), [[0, 1], [0, 2], [0, -1], [0, 0]], view);
+expect("y' = y^2 with singular y = 0  [" + show(v) + ']', v.status, 'verified');
+expect('   the point (0,0) is recognised as lying on the singular solution', v.points[3].onSingular, 0);
+expect('   the singular solution satisfies the equation', v.singular[0].verdict, 'ok');
+
+v = verify(explicit((x, y) => (y * y - x) / (2 * x * y)), sol('y^2/x + ln(abs(x))', 'sqrt(x*(C - ln(abs(x))))'), [[1, 1], [1, 2], [2, -1]], view);
+expect("y' = (y^2-x)/(2xy), implicit solution  [" + show(v) + ']', v.status, 'verified');
+expect('   the lower branch passes although y(x) gives the upper branch only', v.points[2].verdict, 'ok');
+
+v = verify(explicit((x, y) => -x / y), sol('x^2 + y^2', null), three, view);
+expect("y' = -x/y, circles, vertical tangents on the way  [" + show(v) + ']', v.status, 'verified');
+
+v = verify(explicit((x, y) => y * (1 - y)), sol('y/(1 - y)*exp(-x)', '1/(1 + exp(-x)/C)', ['0']), [[0, 0.5], [0, 2], [0, -1]], view);
+expect("logistic y' = y(1-y)  [" + show(v) + ']', v.status, 'verified');
+
+v = verify(explicit((x, y) => -Math.tan(x) * y + x * Math.sin(2 * x)), sol('y/cos(x) + 2*x*cos(x) - 2*sin(x)', 'C*cos(x) - 2*x*cos(x)^2 + 2*sin(x)*cos(x)'), three, view);
+expect("y' + tan(x) y = x sin(2x), the page's own example  [" + show(v) + ']', v.status, 'verified');
+
+v = verify(explicit((x, y) => y + x), sol(null, 'C*exp(x) - x - 1'), three, view);
+expect("y' = y + x, only y(x) given  [" + show(v) + ']', v.status, 'verified');
+
+// Clairaut y = x y' + (y')^2: general solution y = Cx + C^2, singular solution y = -x^2/4.
+const clairaut = { slope: (x, y) => { const d = x * x + 4 * y; return d < 0 ? NaN : (-x + Math.sqrt(d)) / 2; }, residual: (x, y, m) => x * m + m * m - y };
+v = verify(clairaut, sol('(-x + sqrt(x^2 + 4*y))/2', 'C*x + C^2', ['-x^2/4']), [[0, 1], [1, 2], [-1, 3]], view);
+expect("Clairaut y = x y' + y'^2  [" + show(v) + ']', v.status, 'verified');
+expect('   its envelope y = -x^2/4 satisfies the equation', v.singular[0].verdict, 'ok');
+
+// ---- wrong solutions must be caught
+v = verify(explicit((x, y) => 2 * x * (x * x + y)), sol('(y + x^2 - 1)*exp(-x^2)', 'C*exp(x^2) - x^2 + 1'), three, view);
+expect("y' = 2x(x^2+y), sign error  [" + show(v) + ']', v.status, 'mismatch');
+
+v = verify(explicit((x, y) => y + x), sol('(y + x + 1.01)*exp(-x)', 'C*exp(x) - x - 1.01'), three, view);
+expect("y' = y + x, constant off by 0.01  [" + show(v) + ']', v.status, 'mismatch');
+
+v = verify(explicit((x, y) => y * y), sol('x - 1/y', '1/(x - C)'), three, view);
+expect("y' = y^2, wrong sign in the general solution  [" + show(v) + ']', v.status, 'mismatch');
+
+v = verify(explicit((x, y) => y * y), sol('x + 1/y', '1/(C - x)', ['1']), three, view);
+expect("y' = y^2, a 'singular solution' y = 1 that is none", v.singular[0].verdict, 'bad');
+expect('   and the whole result is not called verified', v.status, 'partly');
+
+v = verify(explicit((x, y) => -x / y), sol('x^2 - y^2', null), three, view);
+expect("y' = -x/y, hyperbolas instead of circles  [" + show(v) + ']', v.status, 'mismatch');
+
+// ---- a formula that says nothing must not pass for one that is right
+v = verify(explicit((x, y) => y), sol('0', null), three, view);
+expect("y' = y with the 'solution' C = 0, true of every point  [" + show(v) + ']', v.status, 'unverified');
+expect('   and the reason is given', /flat/.test(v.points[0].why), true);
+
+v = verify(explicit((x, y) => y), sol('abs(y)/y', null), three, view);
+expect("y' = y with C = abs(y)/y, constant on each half plane  [" + show(v) + ']', v.status, 'unverified');
+
+v = verify(explicit((x, y) => y + x), sol('1e-9*(y + x + 1.01)*exp(-x)', null), three, view);
+expect("y' = y + x, the wrong formula made a billion times smaller  [" + show(v) + ']', v.status, 'mismatch');
+
+v = verify(explicit((x, y) => y + x), sol('1e-9*(y + x + 1)*exp(-x)', null), three, view);
+expect("y' = y + x, the right formula made a billion times smaller  [" + show(v) + ']', v.status, 'verified');
+
+v = verify(explicit((x, y) => 2 * x * y), sol('y*exp(-x^2)', 'C*exp(x^2)'), [[3, 1], [4, 2], [-4, -1]], view);
+expect("y' = 2xy far from the origin, where the formula is tiny  [" + show(v) + ']', v.status, 'verified');
+expect('   every point is decided there, on the finer step where the usual one is not reliable', v.points.map((p) => p.verdict + '@' + p.implicit.h).join(' '), 'ok@0.02 ok@0.005 ok@0.005');
+v = verify(explicit((x, y) => 2 * x * y), sol('y*exp(-x^2) + 0.001*x', null), [[3, 1], [4, 2], [-4, -1]], view);
+expect("   and a wrong formula is still caught there  [" + show(v) + ']', v.status, 'mismatch');
+
+v = verify(explicit((x, y) => y + x), sol('(y + x + 1)*exp(-x)', 'C*exp(x) - x + 1'), three, view);
+expect("y' = y + x, right when solved for C, wrong when solved for y  [" + show(v) + ']', v.status, 'unverified');
+expect('   and each point says which form failed', v.points.every((p) => /solved for y does not/.test(p.why)), true);
+
+// ---- where uniqueness fails, two solutions pass through one point (the first real solution, 2026-12-28)
+const root = explicit((x, y) => Math.sqrt(Math.abs(y)));
+const rootC = 'x-sqrt(2*(abs(y)+y))+sqrt(2*(abs(y)-y))', rootY = '(x-C)*abs(x-C)/4';
+v = verify(root, sol(rootC, rootY, ['0']), [[0, 1], [0, -1], [1, 0]], view);
+expect("y' = sqrt|y|, the point (1,0) lies on y = 0 and on the general solution  [" + show(v) + ']', v.status, 'verified');
+expect('   the point (1,0) is reported as lying on the singular solution', v.points[2].onSingular, 0);
+v = verify(root, sol(rootC, rootY), [[0, 1], [0, -1], [1, 0]], view);
+expect('   without the singular solution the same point still counts against it  [' + show(v) + ']', v.status, 'partly');
+v = verify(root, sol(rootC, rootY, ['1']), [[0, 1], [0, -1], [1, 0]], view);
+expect('   and a wrong singular solution excuses nothing  [' + show(v) + ']', v.status, 'partly');
+v = verify(root, sol('x - y', 'x - C', ['0']), [[0, 1], [0, -1], [1, 0]], view);
+expect('   a wrong general solution is not saved by a right singular one  [' + show(v) + ']', v.status, 'mismatch');
+v = verify(root, sol(rootC, rootY, ['0']), [[1, 0], [2, 0]], view);
+expect('   only points on the singular solution: the general formula was not tested  [' + show(v) + ']', v.status, 'unverified');
+v = verify(explicit((x, y) => y * y), sol(null, null, ['0']), [[0, 0]], view);
+expect('   no general formula at all: a right singular solution alone verifies nothing  [' + show(v) + ']', v.status, 'unverified');
+
+// ---- the slope is looked at twice: at the point, and further along its curve
+v = verify(explicit((x, y) => -Math.tan(x) * y + x * Math.sin(2 * x)), sol('y/cos(x) + 2*x*cos(x) - 2*sin(x)', null), three, view);
+expect('second slope sample: away from x = 0, and it holds', v.points.every((p) => p.slopeAlong && p.slopeAlong.ok && Math.abs(p.slopeAlong.x) > 0.5 && Math.abs(p.slopeAlong.equation) > 0.01), true);
+v = verify(explicit((x, y) => y + x), sol(null, 'C*exp(x) - x - 1'), three, view);
+expect('only y(x) given: both slope samples exist and hold', v.points.every((p) => p.slope && p.slope.ok && p.slopeAlong && p.slopeAlong.ok), true);
+v = verify(explicit((x, y) => y + x), sol(null, 'C*exp(x) - x + 1'), three, view);
+expect('only y(x) given and wrong: the slope differs, and the point is bad', v.points.every((p) => p.slope && !p.slope.ok && p.verdict === 'bad'), true);
+expect('   the formulas that were tested are reported', JSON.stringify(v.formulas), JSON.stringify({ C: null, y: 'C*exp(x) - x + 1' }));
+
+// ---- arctan(y/x) jumps where the curve crosses x = 0: the formula is right on each side of it
+const spiral = explicit((x, y) => (x + y) / (x - y));             // arctan(y/x) - ln(x^2 + y^2)/2 = C
+const near = [[0.5, 1.2], [-0.4, 1], [0.3, -1.5], [2, 0.5], [1, 0.2]];
+v = verify(spiral, sol('arctan(y/x) - ln(x^2 + y^2)/2', null), near, view);
+expect('a true formula with a jump is not called wrong', v.status + ' ' + v.points.every((p) => p.verdict !== 'bad'), 'verified true');
+v = verify(spiral, sol('arctan(y/x) - ln(x^2 + y^2)/3', null), near, view);
+expect('a wrong formula with the same jump is', v.status, 'mismatch');
+v = verify(explicit((x, y) => 2 * Math.abs(x)), sol('y - x^2', null), [[0.5, 1], [0.3, 2], [0.4, -1]], view);
+expect('a formula that is right for x > 0 and wrong for x < 0 is found out by a curve that crosses 0', v.points.some((p) => p.verdict === 'bad'), true);
+v = verify(explicit((x, y) => y / x), sol('y/x', null), [[0.5, 1], [-0.5, 2], [1, -1]], view);
+expect('a formula that ends at x = 0, like the equation itself', v.status, 'verified');
+
+// ---- an equation with two slopes at a point: the formula is put into the equation itself
+const twoSlopes = { slope: (x, y) => (-x + Math.sqrt(x * x + 4 * y)) / 2, residual: (x, y, m) => m * m + x * m - y, several: true };
+const places = [[0.4, 1.3], [-0.9, 0.6], [1.7, 2.1], [0.3, 0.4]];
+v = verify(twoSlopes, sol(null, 'C*x + C^2', ['-(x^2)/4']), places, view);
+expect("y = xy' + (y')^2: C x + C^2 and its envelope", v.status + ' ' + v.points.every((p) => p.verdict === 'ok' && p.slope.ok) + ' ' + v.singular[0].verdict, 'verified true ok');
+v = verify(twoSlopes, sol('(-x - sqrt(x^2 + 4*y))/2', null), places, view);
+expect('   the other of its two slopes is as good', v.status, 'verified');
+v = verify(twoSlopes, sol(null, 'C*x + C^3'), places, view);
+expect('   C x + C^3 is wrong', v.status, 'mismatch');
+v = verify(twoSlopes, sol('y - x^2', null), places, view);
+expect('   and so is y - x^2 = C', v.status, 'mismatch');
+const square = { slope: (x, y) => 2 * Math.sqrt(y), residual: (x, y, m) => m * m - 4 * y, several: true };
+v = verify(square, sol(null, '(x + C)^2', ['0']), [[1, 1], [0, 2], [-1, 0.5]], view);
+expect("(y')^2 = 4y: (x + C)^2 and 0", v.status + ' ' + v.singular[0].verdict, 'verified ok');
+v = verify(square, sol(null, '(x + C)^2/2'), [[1, 1], [0, 2], [-1, 0.5]], view);
+expect('   half of it is wrong', v.status, 'mismatch');
+
+// ---- formulas that cannot be read are never run, and never called verified
+v = verify(explicit((x, y) => y), sol('alert(1)', 'fetch(x)'), three, view);
+expect('unreadable formulas -> unverified, with the reason kept', v.status + '/' + v.problems.length, 'unverified/2');
+
+v = verify(explicit((x, y) => y), sol(null, null), three, view);
+expect('no closed form -> unverified', v.status, 'unverified');
+
+console.log(failed ? '\nFAILED: ' + failed : '\nALL PASS');
+process.exit(failed ? 1 : 0);

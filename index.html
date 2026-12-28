@@ -221,9 +221,8 @@
     #shareBtn:hover { background: #f43ada; border-color: #f43ada; }
     #resetPoints { background: #64748b; border-color: #64748b; color: #fff; }
     #resetPoints:hover { background: #7688a0; border-color: #7688a0; }
-    /* The only button that costs money, so it is the only gold one - raised and
-       lit from above the way a card-payment button is, so it reads as "this
-       charges me" rather than as one more control. */
+    /* The gold button: the complete worked solution of the equation on the page - the one
+       button that does more than draw. */
     #fullSolutionBtn {
       background: linear-gradient(180deg, #f7d264 0%, #e0a613 55%, #c98d08 100%);
       border-color: #a97505; color: #3a2600; font-weight: 800; letter-spacing: 0.2px;
@@ -235,12 +234,13 @@
     }
     #fullSolutionBtn:active { transform: translateY(1px); box-shadow: inset 0 1px 3px rgba(120,80,0,0.35); }
     #fullSolutionBtn:disabled { opacity: 0.6; cursor: wait; }
+    #fullSolutionBtn.busy { cursor: progress; }
     #fullSolutionBtn svg { stroke: #3a2600; }
 
-    /* Where the purchased solution appears. It used to sit in the status bar
-       under the canvas, which put it below the fold - a student who had just
-       paid could not see where to redeem. It is a dialog over the page now,
-       so it cannot be missed. */
+    /* Where the solution appears: a dialog over the page, so it cannot be missed. It is a
+       white sheet in both themes, laid out like the solution pages of the course, and its boxes keep
+       their colours: orange final answer, green check by substitution, blue numeric check,
+       turquoise domain / existence and uniqueness / approximations, violet singular solution. */
     #solutionPanel {
       display: none; position: fixed; inset: 0; z-index: 9999;
       background: rgba(6, 10, 20, 0.75); padding: 28px 20px;
@@ -248,44 +248,110 @@
     }
     #solutionPanel.open { display: flex; }
     #solutionBox {
-      position: relative; width: 100%; max-width: 760px; margin: auto;
-      padding: 24px 26px 26px; background: var(--panel-solid); color: var(--ink);
-      border: 1px solid var(--control-border); border-top: 4px solid #e0a613;
-      border-radius: var(--radius); line-height: 1.65; font-size: 15px;
-      white-space: pre-wrap; overflow-x: auto;
+      position: relative; width: 100%; max-width: 860px; margin: auto;
+      padding: 24px 28px 26px; background: #ffffff; color: #111827;
+      border: 1px solid #cbd5e1; border-top: 4px solid #e0a613;
+      border-radius: var(--radius); line-height: 1.7; font-size: 16px;
+      font-family: Arial, Helvetica, sans-serif;
       box-shadow: 0 18px 50px rgba(0,0,0,0.5);
     }
-    #solutionBox h3 { margin: 0 0 10px; font-size: 17px; color: #e0a613; }
-    #solutionBox .sol-err { color: #f87171; }
+    #solutionBox h3 { margin: 0 40px 12px 0; font-size: 19px; color: #111827; }
+    #solutionBox h3.sol-err { color: #b91c1c; }
     #solutionClose {
       position: absolute; top: 10px; right: 12px; width: 30px; height: 30px;
-      padding: 0; border-radius: 8px; border: 1px solid var(--control-border);
-      background: var(--control-bg); color: var(--ink);
+      padding: 0; border-radius: 8px; border: 1px solid #cbd5e1;
+      background: #f8fafc; color: #111827;
       font-size: 18px; line-height: 1; cursor: pointer;
     }
-    #solutionClose:hover { border-color: #e0a613; color: #e0a613; }
-    /* The redeem form. The panel is pre-wrap for the solution text, so these
-       need explicit margins rather than relying on collapsing ones. */
-    #solutionPanel p { margin: 0 0 10px; font-size: 13px; opacity: 0.85; }
+    #solutionClose:hover { border-color: #e0a613; color: #a16207; }
+    #solutionBox p { margin: 0 0 10px; }
+    #solutionBox .sol-part { margin: 18px 0 8px; color: #64748b; font-weight: 700; }
+    #solutionBox .sol-step { margin: 0 0 4px; }
+    #solutionBox .sol-math { margin: 12px 0 16px; text-align: center; overflow-x: auto; overflow-y: hidden; }
+    #solutionBox .sol-box { margin: 0 0 20px; padding: 12px 16px; border-left: 4px solid #64748b; background: #f8fafc; }
+    #solutionBox .sol-label { font-weight: 700; margin-bottom: 8px; }
+    #solutionBox .sol-answer { border-left-color: #ea580c; background: #fff7ed; }
+    #solutionBox .sol-answer > .sol-label { color: #ea580c; }
+    #solutionBox .sol-subst { border-left-color: #16a34a; background: #f0fdf4; }
+    #solutionBox .sol-subst > .sol-label { color: #16a34a; }
+    #solutionBox .sol-num { border-left-color: #0ea5e9; background: #f0f9ff; }
+    #solutionBox .sol-num > .sol-label { color: #0ea5e9; }
+    #solutionBox .sol-oracle { border-left-color: #009e96; background: #effcfa; }
+    #solutionBox .sol-oracle > .sol-label { color: #009e96; }
+    #solutionBox .sol-sing { border-left-color: #7c3aed; background: #f5f3ff; }
+    #solutionBox .sol-sing > .sol-label { color: #7c3aed; }
+    #solutionBox .sol-verdict { margin: 0 0 18px; padding: 10px 14px; border: 1px solid; border-radius: 8px; font-weight: 700; }
+    #solutionBox .sol-verdict.ok { background: #f0fdf4; color: #166534; border-color: #16a34a; }
+    #solutionBox .sol-verdict.bad { background: #fef2f2; color: #991b1b; border-color: #dc2626; }
+    #solutionBox .sol-verdict.unk { background: #fffbeb; color: #92400e; border-color: #d97706; }
+    #solutionBox .sol-sub { font-weight: 700; margin: 12px 0 4px; }
+    #solutionBox .sol-scroll { overflow-x: auto; }
+    #solutionBox table.sol-table { border-collapse: collapse; margin: 4px 0 6px; font-size: 14px; }
+    #solutionBox table.sol-table th, #solutionBox table.sol-table td {
+      padding: 4px 14px 4px 0; text-align: left; border-bottom: 1px solid #d1d5db; white-space: nowrap;
+    }
+    #solutionBox table.sol-table th { color: #475569; white-space: normal; vertical-align: bottom; }
+    #solutionBox table.sol-table td.sol-wrap { white-space: normal; min-width: 96px; max-width: 340px; font-weight: 700; }
+    #solutionBox .sol-code { margin-top: 6px; font-family: ui-monospace, SFMono-Regular, Consolas, Menlo, monospace; font-size: 12.5px; overflow-wrap: anywhere; }
+    #solutionBox .sol-small { font-size: 13.5px; color: #475569; }
+    #solutionBox .sol-foot { margin-top: 18px; padding-top: 10px; border-top: 1px solid #e2e8f0; font-size: 13px; color: #64748b; }
+    /* The wait: an hourglass whose sand really runs, and a clock, so that nobody thinks they
+       have been forgotten. */
+    #solutionBox .sol-wait { display: flex; align-items: center; gap: 20px; margin: 14px 0 16px; padding: 14px 18px; border-radius: 10px; background: #fff7ed; border: 1px solid #fed7aa; }
+    #solutionBox .sol-glass { width: 60px; height: 80px; flex: none; }
+    #solutionBox .sol-clock { font-size: 34px; font-weight: 700; line-height: 1.1; color: #9a3412; font-variant-numeric: tabular-nums; }
+    #solutionBox .sol-now { margin-top: 4px; font-weight: 700; color: #1f2937; }
+    .sol-glass .glass { fill: #ffffff; stroke: #475569; stroke-width: 1.6; }
+    .sol-glass .caps { stroke: #475569; stroke-width: 4; stroke-linecap: round; }
+    .sol-glass .sand { fill: #f59e0b; }
+    .sol-glass .stream { stroke: #f59e0b; stroke-width: 1.8; }
+    .sol-glass .turn { transform-box: view-box; transform-origin: 24px 32px; animation: solTurn 6s ease-in-out infinite; }
+    .sol-glass .upper { animation: solUpper 6s linear infinite; }
+    .sol-glass .lower { animation: solLower 6s linear infinite; }
+    .sol-glass .stream { animation: solStream 6s linear infinite; }
+    /* The sand of a turned glass lies exactly where the next round begins. */
+    @keyframes solTurn { 0%, 84% { transform: rotate(0deg); } 100% { transform: rotate(180deg); } }
+    @keyframes solUpper { 0% { transform: translateY(0); } 80%, 100% { transform: translateY(20px); } }
+    @keyframes solLower { 0% { transform: translateY(0); } 80%, 84% { transform: translateY(-15px); } 100% { transform: translateY(-26px); } }
+    @keyframes solStream { 0%, 78% { opacity: 1; } 81%, 100% { opacity: 0; } }
+    /* Who asks for less motion gets the running sand without the turning glass. */
+    @media (prefers-reduced-motion: reduce) { .sol-glass .turn { animation: none; } }
+    @media (max-width: 600px) {
+      #solutionPanel { padding: 10px 8px; }
+      #solutionBox .sol-wait { gap: 14px; padding: 12px; }
+      #solutionBox { padding: 18px 14px 20px; font-size: 15px; }
+      #solutionBox .sol-box { padding: 10px 12px; }
+      #solutionBox table.sol-table { font-size: 12.5px; }
+      #solutionBox table.sol-table th, #solutionBox table.sol-table td { padding: 4px 9px 4px 0; }
+    }
+    /* Paying: one green button that opens Gumroad, and one place for the key that comes back. */
+    #solutionBox .pay-step { margin: 18px 0 8px; font-weight: 700; }
+    #payLink {
+      display: block; max-width: 420px; padding: 13px 18px; border-radius: 10px; text-align: center; text-decoration: none;
+      background: #0f9d58; color: #fff; font-size: 18px; font-weight: 700; transition: background 0.15s;
+    }
+    #payLink:hover { background: #0b7d45; }
+    #payLink:focus-visible { outline: 3px solid #a7f3d0; outline-offset: 2px; }
+    #payNote { min-height: 1.7em; margin: 8px 0 0; font-weight: 700; color: #b91c1c; }
+    #payNote.busy { color: #475569; }
     #licenceInput {
       width: 100%; max-width: 420px; margin: 0 0 10px; padding: 9px 12px;
-      border: 1px solid var(--control-border); border-radius: 10px;
-      background: var(--control-bg); color: var(--ink);
+      border: 1px solid #cbd5e1; border-radius: 10px;
+      background: #f8fafc; color: #111827;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px;
     }
     #licenceInput:focus { outline: none; border-color: #0f9d58; }
-    /* Pulses until it is pressed - after paying, this is the one thing left to
-       do, and a still button in a dialog full of text gets read as a label. */
-    #redeemBtn {
-      display: block; background: #0f9d58; border-color: #0f9d58; color: #fff;
-      font-weight: 700; animation: redeemPulse 1.25s ease-in-out infinite;
-    }
+    /* Pulses from the moment Gumroad was opened until it is pressed - after paying, this is the
+       one thing left to do, and a still button in a dialog full of text gets read as a label. */
+    #redeemBtn { display: block; background: #ffffff; border: 2px solid #0f9d58; color: #0b7d45; font-weight: 700; font-size: 15px; }
+    #redeemBtn:hover { background: #f0fdf4; }
+    #redeemBtn.awaited { background: #0f9d58; color: #fff; animation: redeemPulse 1.25s ease-in-out infinite; }
     #redeemBtn:disabled { opacity: 0.6; cursor: wait; animation: none; }
     @keyframes redeemPulse {
       0%, 100% { box-shadow: 0 0 0 0 rgba(15,157,88,0.65); }
       50%      { box-shadow: 0 0 0 9px rgba(15,157,88,0); }
     }
-    @media (prefers-reduced-motion: reduce) { #redeemBtn { animation: none; } }
+    @media (prefers-reduced-motion: reduce) { #redeemBtn.awaited { animation: none; } }
 
     .select {
       padding: 7px 12px; border: 1px solid var(--control-border); border-radius: 10px;
@@ -661,11 +727,11 @@
         <span id="themeLabel">Bright view</span>
       </button>
 
-      <button class="btn" id="fullSolutionBtn" title="Buy the complete worked solution">
-        <!-- A card, not a tick: this button takes money. Drawn, not an emoji -
-             the coin emoji is missing on Windows 10 1909 and renders as a box. -->
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/><line x1="6" y1="15" x2="10" y2="15"/></svg>
-        Full solution &mdash; $2
+      <button class="btn" id="fullSolutionBtn" title="The complete worked solution of your equation: every step, checked with numbers.">
+        <!-- A written page, drawn and not an emoji: emoji are missing on older Windows
+             and render as a box. -->
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="3" width="14" height="18" rx="2"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="9" y1="12" x2="15" y2="12"/><line x1="9" y1="16" x2="13" y2="16"/></svg>
+        <span id="fullSolutionLabel">Get the full solution</span>
       </button>
     </div>
 
@@ -720,6 +786,11 @@
   <!-- SCRIPTS -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/mathquill/0.10.1/mathquill.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js" defer></script>
+  <!-- Reads what is typed: the same file for this page, the API and the tests. Not deferred: the
+       program below uses it at once. -->
+  <script src="equation-reader.js"></script>
+  <!-- The numeric check of a full solution: Runge-Kutta against the formula, on this device. -->
+  <script src="solution-check.js" defer></script>
   <script>
   (function(){
     "use strict";
@@ -778,7 +849,7 @@
       {trigger:'tanh', insert:'tanh()', cursorBack:1},
       {trigger:'exp', insert:'exp()', cursorBack:1},
       {trigger:'log', insert:'log()', cursorBack:1},
-      {trigger:'ln', insert:'log()', cursorBack:1},
+      {trigger:'ln', insert:'ln()', cursorBack:1},
       {trigger:'sqrt', insert:'sqrt()', cursorBack:1},
       {trigger:'abs', insert:'abs()', cursorBack:1},
       {trigger:'pi', insert:'pi', cursorBack:0},
@@ -798,14 +869,6 @@
       }
       scored.sort((a,b) => b.score - a.score);
       return scored.slice(0, limit).map(s => s.entry);
-    }
-
-    function acGetHint(input){
-      const s = input.toLowerCase().trim();
-      if(s.indexOf('e^') >= 0) return 'Tip: try exp(·) for better parsing';
-      if(s.endsWith('=') && s.indexOf("y'") < 0) return "Tip: implicit form needs y' or dy/dx on the left";
-      if(/\bln\(/.test(s)) return 'Tip: ln() is supported as log()';
-      return null;
     }
 
     /* ===== AUTOCOMPLETE UI ===== */
@@ -844,15 +907,7 @@
       acCurrentSuggestions = suggestions;
       acSelectedIndex = 0;
 
-      const hint = acGetHint(text);
-      if(hint){
-        acHint.textContent = hint;
-        acHint.style.display = 'block';
-      } else {
-        acHint.style.display = 'none';
-      }
-
-      if(suggestions.length > 0 || hint){
+      if(suggestions.length > 0){
         acRenderItems();
         acDropdown.classList.add('open');
       } else {
@@ -1224,164 +1279,46 @@
     const pxToX = px => xmin + (px / canvasW) * (xmax - xmin);
     const pxToY = py => ymin + (1 - py / canvasH) * (ymax - ymin);
 
-    /* ===== PARSE HELPERS ===== */
-    function latexToExpr(lx){
-      try{
-        let s = (lx||"").trim(); if(!s) return "";
-        s = s.replace(/\\left|\\right/g,"")
-             .replace(/\\cdot|\\times/g,"*")
-             .replace(/\\pi/g,"pi")
-             .replace(/\\sin/g,"sin").replace(/\\cos/g,"cos").replace(/\\tan/g,"tan")
-             .replace(/\\exp/g,"exp").replace(/\\ln/g,"log")
-             .replace(/\\sqrt\s*\{([^{}]+)\}/g,"sqrt($1)")
-             .replace(/\\frac\s*\{([^{}]+)\}\s*\{([^{}]+)\}/g,"($1)/($2)")
-             .replace(/\{/g,"(").replace(/\}/g,")")
-             .replace(/\s+|\\,/g,"");
-        s = s.replace(/\by\s*\(\s*x\s*\)/gi,'y').replace(/\by\s*\(\s*\)/gi,'y').replace(/\bx\s*\(\s*\)/gi,'x');
-        return s;
-      }catch(e){ return ""; }
-    }
-    const isImplicitString = s => /=/.test(s) || /y'/.test(s) || /dy\/dx/.test(s);
-
-    /* ===== COMPILERS ===== */
-    function addImplicitMultiplication(s){
-      // Insert * between digit and letter: 2x -> 2*x. Skip 'e' to preserve scientific notation.
-      return s.replace(/(\d)([a-zA-Z])/g, function(_, d, l) {
-        if (l === 'e' || l === 'E') return d + l;
-        return d + '*' + l;
-      });
-    }
-
-    /**
-     * Replace x^y with Math.pow(x,y) using brace counting to handle nested expressions
-     * and avoid the JS `**` precedence trap with unary minus (e^(-x^2)).
-     */
-    function caretToPow(s) {
-      // Iteratively find each ^ and wrap base/exponent
-      // Strategy: scan for ^, then find the operand to the left and to the right
-      let i = 0;
-      while ((i = s.indexOf('^', i)) !== -1) {
-        // Find left operand
-        let lEnd = i;
-        let lStart = lEnd;
-        if (s[lEnd - 1] === ')') {
-          // Match parenthesis backwards
-          let depth = 1;
-          lStart = lEnd - 2;
-          while (lStart >= 0 && depth > 0) {
-            if (s[lStart] === ')') depth++;
-            else if (s[lStart] === '(') depth--;
-            if (depth > 0) lStart--;
-          }
-        } else {
-          // Identifier or number (possibly with decimal point)
-          lStart = lEnd - 1;
-          while (lStart >= 0 && /[a-zA-Z0-9_.]/.test(s[lStart])) lStart--;
-          lStart++;
-        }
-        const left = s.substring(lStart, lEnd);
-
-        // Find right operand
-        let rStart = i + 1;
-        let rEnd = rStart;
-        // Allow leading unary minus or plus
-        if (s[rStart] === '-' || s[rStart] === '+') rEnd = rStart + 1;
-        if (s[rEnd] === '(') {
-          // Match parenthesis forwards
-          let depth = 1;
-          rEnd++;
-          while (rEnd < s.length && depth > 0) {
-            if (s[rEnd] === '(') depth++;
-            else if (s[rEnd] === ')') depth--;
-            rEnd++;
-          }
-        } else {
-          while (rEnd < s.length && /[a-zA-Z0-9_.]/.test(s[rEnd])) rEnd++;
-        }
-        const right = s.substring(i + 1, rEnd);
-
-        const replacement = 'Math.pow(' + left + ',' + right + ')';
-        s = s.substring(0, lStart) + replacement + s.substring(rEnd);
-        // Move past the replacement
-        i = lStart + replacement.length;
-      }
-      return s;
-    }
-
-    function compileExplicit(expr){
-      let processed = addImplicitMultiplication(String(expr));
-      const js = caretToPow(processed);
-      const raw = new Function('x','y','sin','cos','tan','exp','log','sqrt','pi','e','Math',
-        '"use strict"; const v=('+js+'); return Number.isFinite(v)?v:NaN;');
-      const f = (x,y) => raw(x,y,Math.sin,Math.cos,Math.tan,Math.exp,Math.log,Math.sqrt,Math.PI,Math.E,Math);
-      void f(0,0); return f;
-    }
-    function compileImplicit(exprRaw){
-      let s = String(exprRaw).replace(/\s+/g,'');
-      s = s.replace(/\by\s*\(\s*x\s*\)/gi,'y').replace(/\by\s*\(\s*\)/gi,'y').replace(/\bx\s*\(\s*\)/gi,'x');
-      s = s.replace(/dy\/dx/g,'m').replace(/y'/g,'m');
-      s = addImplicitMultiplication(s);
-      if(s.includes('=')){ const parts = s.split('='); s = '('+parts[0]+')-('+parts.slice(1).join('=')+')'; }
-      s = caretToPow(s);
-      const rawF = new Function('x','y','m','sin','cos','tan','exp','log','sqrt','pi','e','Math',
-        '"use strict"; const v=('+s+'); return Number.isFinite(v)?v:NaN;');
-      const F = (x,y,m) => rawF(x,y,m,Math.sin,Math.cos,Math.tan,Math.exp,Math.log,Math.sqrt,Math.PI,Math.E,Math);
-      const EPS=1e-6;
-      function slope(x,y){
-        const F0=F(x,y,0); if(!Number.isFinite(F0)) return NaN;
-        const d0=(F(x,y,EPS)-F(x,y,-EPS))/(2*EPS);
-        let m=(Number.isFinite(d0)&&Math.abs(d0)>1e-12)?-F0/d0:0;
-        for(let it=0;it<12;it++){
-          const f=F(x,y,m); if(!Number.isFinite(f)) return NaN;
-          if(Math.abs(f)<1e-10) break;
-          const df=(F(x,y,m+EPS)-F(x,y,m-EPS))/(2*EPS);
-          if(!Number.isFinite(df)||Math.abs(df)<1e-12) return NaN;
-          m-=f/df; if(!Number.isFinite(m)) return NaN;
-        }
-        return m;
-      }
-      void slope(0,0);
-      return slope;
-    }
+    /* ===== READING THE EQUATION =====
+       equation-reader.js makes a tree of the text and gives back the slope, the equation in
+       LaTeX as it was read, and - when something cannot be read - a sentence that says what.
+       Until 2026-12-28 this was done here by replacing text, and equations such as
+       (2x^2y+xy^2)*y' = x^4*cosx*e^(-y/x) could not be read:
+         https://github.com/shir-openu/direction_field/blob/89d64475acd18cb070bd83da961d9a7255c895bf/index.html */
+    let reading = null;          // what DFRead made of the text, or null when it cannot be read
+    let lastInitial = '';
     function rebuildFunction(){
-      const exprRaw = latexToExpr(latex) || latex;
-      try{
-        if(!isImplicitString(exprRaw)){
-          compiledF = compileExplicit(exprRaw); modeInfo = "explicit f(x,y)"; parseError = "";
-        } else {
-          compiledF = compileImplicit(exprRaw); modeInfo = "implicit F(x,y,y')=0"; parseError = "";
-        }
-        statusEl.className = 'status';
-        parsedEl.textContent = exprRaw;
-      }catch(e){
-        parseError = e&&e.message ? e.message : 'Could not parse expression.';
-        statusEl.className = 'status error';
-        parsedEl.textContent = parseError;
-        compiledF = ()=>NaN;
+      const r = window.DFRead.read(latex);
+      reading = r.ok ? r : null;
+      compiledF = r.ok ? r.slope : () => NaN;
+      parseError = r.ok ? '' : r.error;
+      modeInfo = r.ok ? readingNote(r) : '';
+      // y(0) = 1 typed behind the equation: the first point goes there. Only when it is typed
+      // or changed - after that the point can be dragged like any other.
+      const initial = r.ok ? JSON.stringify(r.initial) : lastInitial;
+      if (initial !== lastInitial) {
+        lastInitial = initial;
+        r.initial.slice(0, 3).forEach((p, i) => { x0s[i] = p[0]; y0s[i] = p[1]; });
       }
+    }
+    // What was done with other letters: z' = 2tz is drawn as y and x, and a letter without a
+    // value counts as 1.
+    function readingNote(r) {
+      const parts = [];
+      const letters = Object.keys(r.renamed);
+      if (letters.length) parts.push(letters.map((n) => n + ' is drawn as ' + r.renamed[n]).join(', '));
+      const constants = Object.keys(r.constants);
+      if (constants.length) parts.push(constants.map((n) => n + ' = ' + r.constants[n]).join(', ') + ' in the drawing (for another value add for example  , ' + constants[0] + ' = 2)');
+      return parts.join('; ');
     }
 
     /* ===== KaTeX RENDER ===== */
+    // The equation as it was read, so that a different meaning is seen at once.
     function renderKaTeX(){
       if(!window.katex) return;
-      try {
-        let display = latex;
-        // Plain text: make it look nice in KaTeX
-        if(!display.includes('\\') && !display.includes('{')) {
-          display = display.replace(/\*/g, ' \\cdot ');
-          display = display.replace(/sqrt\(([^)]+)\)/g, '\\sqrt{$1}');
-          display = display.replace(/\bsin\b/g, '\\sin').replace(/\bcos\b/g, '\\cos').replace(/\btan\b/g, '\\tan');
-          display = display.replace(/\bexp\b/g, '\\exp').replace(/\blog\b/g, '\\ln');
-          display = display.replace(/\bpi\b/g, '\\pi');
-          display = display.replace(/\^(\w+)/g, '^{$1}');
-        }
-        if(!display.includes("y'") && !display.includes('=')) {
-          display = "y' = " + display;
-        }
-        katex.render(display, eqRendered, { throwOnError: false, displayMode: false });
-      } catch(e) {
-        eqRendered.textContent = '';
-      }
+      if(!reading) { eqRendered.textContent = ''; return; }
+      try { katex.render(reading.tex, eqRendered, { throwOnError: false, displayMode: false }); }
+      catch(e) { eqRendered.textContent = ''; }
     }
 
     /* ===== RK4 & INTEGRATION ===== */
@@ -1539,7 +1476,7 @@
         statusEl.className='status error'; parsedEl.textContent=parseError;
       } else {
         statusEl.className='status';
-        parsedEl.textContent = (latexToExpr(latex)||latex) + ' [' + modeInfo + ']';
+        parsedEl.textContent = (reading ? reading.plain : latex) + (modeInfo ? '   [' + modeInfo + ']' : '');
       }
 
       drawGrid();
@@ -1645,18 +1582,14 @@
     /* Load from URL params */
     function loadFromURL(){
       const params = new URLSearchParams(location.search);
-      // SECURITY: sanitize eq param before piping into new Function()
-      // Whitelist: alphanumeric, math operators, parens, dots, primes, equals, spaces, backslash for LaTeX
-      const SAFE_EQ = /^[a-zA-Z0-9\s\+\-\*\/\^%\(\)\[\]\.,'_|=\\{}]+$/;
-      const BLOCKED = /alert|document|window|eval|Function|script|fetch|import|require|constructor|prototype|globalThis|process|console/i;
+      // The text goes to equation-reader.js, which computes its own tree of it and never runs
+      // the text itself, and it is shown as text or through KaTeX.
       if(params.has('eq')) {
         const raw = params.get('eq');
-        if(raw.length <= 500 && SAFE_EQ.test(raw) && !BLOCKED.test(raw)) {
-          latex = raw;
-          plain.value = latex;
-        }
-        // silently ignore if rejected — no error shown to avoid leaking info
+        if(raw.length <= 500) { latex = raw; plain.value = latex; }
       }
+      // The link says where the points are: a condition inside its equation does not move them.
+      if(params.has('x0')) { const r = window.DFRead.read(latex); if(r.ok) lastInitial = JSON.stringify(r.initial); }
       if(params.has('x0')) {
         const xs = params.get('x0').split(',').map(Number);
         if(xs.length === 3 && xs.every(Number.isFinite)) x0s = xs;
@@ -1671,21 +1604,52 @@
       }
     }
 
-    /* ===== PAID FULL SOLUTION =====
-       Checkout opens in a SECOND TAB and this page never navigates away. That is
-       deliberate: Gumroad's current editor has no "redirect after purchase"
-       option (only Move up / Move down / Delete on a content block), so there is
-       no return trip that could carry the equation back. Keeping this tab alive
-       keeps the equation in memory, and the buyer returns to it themselves.
+    /* ===== FULL SOLUTION =====
+       The gold button asks the API for the complete worked solution of the equation on the
+       page and shows it in a dialog laid out like the solution pages of the course.
 
-       What they bring back is the licence key Gumroad shows them - and mails
-       them - after paying. They paste it here, and the API spends it: Gumroad
-       increments the key's uses counter on verify, so a second paste is refused.
-       Nothing is stored on this side; the key is the whole receipt. */
-    const API_BASE = 'https://direction-field.vercel.app';
+       How it works:
+       - A solution thought through at the model's highest effort takes minutes. The API only
+         starts the work and hands back an id; this page asks for it every few seconds and
+         stays usable. The id is kept on the device, so a reload - or a phone that put the
+         tab to sleep - picks the wait up again instead of losing the solution.
+       - An exercise of the collection, or an equation that was solved before, comes back at
+         once: the API recognises the equation itself, however it is typed.
+       - When it arrives, solution-check.js tests the formula against the equation itself, on
+         this device: the slope at the three points of the page, and a Runge-Kutta solution
+         through each of them at two step sizes. What it finds is shown as found - a formula
+         that does not match is called so, in red, above everything else.
+
+       Nothing from the model is inserted as HTML or run as code: text goes in as text,
+       mathematics through KaTeX, and the formulas for the check through a parser that knows
+       arithmetic and nothing else.
+
+       On this public page a solution has its price, and the API names it. Paying happens at
+       Gumroad, in a second tab: this tab stays and holds the equation, and the buyer pastes the
+       licence key that Gumroad shows after the payment. One key, one solution - and only a
+       solution that was checked: when none is found the key stays good.
+
+       Until 2026-12-28 this button sold the solution ("Full solution - $2") and showed it as
+       plain text. That version, to go back to:
+         the page, still working (without its pay button):  https://shir-openu.github.io/direction_field/old/
+         the code:  https://github.com/shir-openu/direction_field/tree/89d64475acd18cb070bd83da961d9a7255c895bf */
+    // A copy of this page that is served by Vercel itself (for trying a new version) uses the
+    // API beside it; the public page uses the public API.
+    const API_BASE = location.hostname.endsWith('.vercel.app') ? '' : 'https://direction-field.vercel.app';
     const solutionPanel = document.getElementById('solutionPanel');
     const solutionBox = document.getElementById('solutionBox');
     const fullSolutionBtn = document.getElementById('fullSolutionBtn');
+    const fullSolutionLabel = document.getElementById('fullSolutionLabel');
+    // Free or paid, and the price: the API decides and says so. Until it has answered, the
+    // button names neither.
+    let offer = { access: '', price: '' };
+    function offerLabel() {
+      return offer.access === 'free' ? 'Get the full solution for free' : offer.access === 'paid' && offer.price ? 'Get the full solution - ' + offer.price : 'Get the full solution';
+    }
+    function showOffer() {
+      if (!solving) fullSolutionLabel.textContent = offerLabel();
+      fullSolutionBtn.title = 'The complete worked solution of your equation: every step, checked with numbers.' + (offer.access === 'free' ? ' Free of charge.' : '');
+    }
 
     function closeSolution() { solutionPanel.classList.remove('open'); }
 
@@ -1697,106 +1661,516 @@
 
     // The equation field is not one fixed element: MathQuill would own #inputRaw,
     // but it fails to load here and the page falls back to the #plain textarea.
-    // Look for whichever exists rather than assuming, and fall back to the parsed
-    // line so this can never throw on a null element.
+    // Look for whichever exists rather than assuming, and fall back to the text the page
+    // draws, so this can never throw on a null element.
     function equationField() {
       return document.getElementById('plain') || document.getElementById('inputRaw');
     }
     function readEquation() {
       const el = equationField();
       if (el && typeof el.value === 'string' && el.value.trim()) return el.value.trim();
-      const parsed = document.getElementById('parsed');
-      return parsed ? parsed.textContent.replace(/\s*\[implicit.*$/, '').trim() : '';
+      return String(latex || '').trim();
+    }
+    // The equation as this page computes with it, built from the very text that is sent - so
+    // the check always tests a solution against the equation that was asked, whatever is in
+    // the field by the time the solution arrives. null when the page cannot read the text.
+    function compileOde(equation) {
+      const r = window.DFRead.read(equation || '');
+      return r.ok ? r : null;
     }
 
-    function showSolution(html, isError) {
+    /* ---- building the dialog: every piece goes in as text ---- */
+    function node(tag, cls, text) {
+      const n = document.createElement(tag);
+      if (cls) n.className = cls;
+      if (text !== undefined && text !== null) n.textContent = text;
+      return n;
+    }
+    const KATEX_OPTIONS = { throwOnError: false, strict: 'ignore', maxSize: 20, maxExpand: 500 };
+    function mathInto(target, tex, display) {
+      if (window.katex) {
+        try { katex.render(String(tex), target, Object.assign({ displayMode: !!display }, KATEX_OPTIONS)); return target; } catch (e) { /* shown raw below */ }
+      }
+      target.textContent = String(tex);
+      return target;
+    }
+    // A sentence with \( ... \) in it.
+    function rich(parent, text) {
+      String(text || '').split(/\\\(([\s\S]+?)\\\)/).forEach((part, i) => {
+        if (!part) return;
+        parent.appendChild(i % 2 ? mathInto(node('span'), part, false) : document.createTextNode(part));
+      });
+      return parent;
+    }
+    function steps(parent, list) {
+      (Array.isArray(list) ? list : []).forEach((st) => {
+        if (st && st.text) parent.appendChild(rich(node('div', 'sol-step'), st.text));
+        if (st && st.math) parent.appendChild(mathInto(node('div', 'sol-math'), st.math, true));
+      });
+    }
+    function box(parent, cls, label) {
+      const b = node('div', 'sol-box ' + cls);
+      b.appendChild(node('div', 'sol-label', label));
+      parent.appendChild(b);
+      return b;
+    }
+    function labelled(parent, name, text) {
+      if (!text) return;
+      const d = node('div', 'sol-step');
+      d.appendChild(node('strong', '', name + ': '));
+      parent.appendChild(rich(d, text));
+    }
+    // wrapColumn: the one column whose text may run over several lines.
+    function table(parent, heads, rows, wrapColumn) {
+      const wrap = node('div', 'sol-scroll'), tb = node('table', 'sol-table'), hr = node('tr');
+      heads.forEach((h) => hr.appendChild(node('th', '', h)));
+      tb.appendChild(hr);
+      rows.forEach((r) => {
+        const tr = node('tr');
+        r.forEach((c, i) => tr.appendChild(node('td', i === wrapColumn ? 'sol-wrap' : '', c)));
+        tb.appendChild(tr);
+      });
+      wrap.appendChild(tb);
+      parent.appendChild(wrap);
+    }
+    function openDialog(title, isError) {
       solutionPanel.classList.add('open');
-      solutionBox.innerHTML =
-        '<button id="solutionClose" type="button" aria-label="Close">&times;</button>' +
-        (isError ? `<h3 class="sol-err">Something went wrong</h3>${html}`
-                 : `<h3>Full solution</h3>${html}`);
-      document.getElementById('solutionClose').addEventListener('click', closeSolution);
-      solutionBox.scrollTop = 0;
+      solutionBox.textContent = '';
+      const close = node('button', '', '\u00d7');
+      close.id = 'solutionClose'; close.type = 'button'; close.setAttribute('aria-label', 'Close');
+      close.addEventListener('click', closeSolution);
+      solutionBox.appendChild(close);
+      solutionBox.appendChild(node('h3', isError ? 'sol-err' : '', title));
+      solutionPanel.scrollTop = 0;
+      return solutionBox;
+    }
+    function showMessage(text, isError) {
+      openDialog(isError ? 'Something went wrong' : 'Full solution', isError).appendChild(node('p', '', text));
     }
 
-    const escapeHtml = (s) => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+    const tidyNumber = (v, digits) => !Number.isFinite(v) ? '-' : Math.abs(v) < 1e-9 ? '0' : String(Number(v.toPrecision(digits)));
+    const fmt = (v) => tidyNumber(v, 7);
+    const sci = (v) => !Number.isFinite(v) ? '-' : v === 0 ? '0' : (Math.abs(v) >= 1e-3 && Math.abs(v) < 1e4) ? String(Number(v.toPrecision(2))) : v.toExponential(1);
+    const pointText = (p) => '(' + fmt(p.x0) + ', ' + fmt(p.y0) + ')';
 
-    // The equation as it was when checkout opened. Read once and held, so that
-    // editing the field while the Gumroad tab is open cannot silently change
-    // which equation the student paid to have solved.
-    let paidEquation = '';
+    const VERDICTS = {
+      verified:   ['ok',  'Checked on your device: this formula agrees with a numeric solution of the equation.'],
+      partly:     ['bad', 'Checked on your device: the formula agrees with the equation in some places and NOT in others. Read it with care.'],
+      mismatch:   ['bad', 'Checked on your device: this formula does NOT agree with a numeric solution of the equation. Do not rely on it.'],
+      unverified: ['unk', 'This solution could not be checked numerically on your device.'],
+    };
 
-    function showRedeemForm() {
-      solutionPanel.classList.add('open');
-      solutionBox.innerHTML =
-        '<button id="solutionClose" type="button" aria-label="Close">&times;</button>' +
-        '<h3>Checkout opened in a new tab</h3>' +
-        // Said before they pay, not after: the key is shown once on Gumroad's
-        // page and mailed, and a student who closes that tab without copying it
-        // has to go hunting through email.
-        '<p><strong>After you pay, Gumroad gives you a licence key. Copy it and keep it</strong> ' +
-        '- you paste it here to get your solution. It is also emailed to you.</p>' +
-        '<p>Come back to this tab and paste it below.</p>' +
-        '<input id="licenceInput" type="text" spellcheck="false" autocomplete="off" ' +
-        'placeholder="XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX">' +
-        '<button class="btn" id="redeemBtn">Get my solution</button>' +
-        '<p id="redeemNote"></p>';
-      document.getElementById('solutionClose').addEventListener('click', closeSolution);
+    // gpt-6.2-astra -> GPT-6.2 Astra, claude-opus-5-5 -> Claude Opus 5.5
+    function modelName(id) {
+      let m = /^gpt-([\d.]+)-([a-z]+)/i.exec(id || '');
+      if (m) return 'GPT-' + m[1] + ' ' + m[2][0].toUpperCase() + m[2].slice(1);
+      m = /^claude-([a-z]+)-(\d+)-(\d+)/i.exec(id || '');
+      if (m) return 'Claude ' + m[1][0].toUpperCase() + m[1].slice(1) + ' ' + m[2] + '.' + m[3];
+      return id || 'an AI model';
+    }
+    // What the second AI said, when one was asked.
+    function secondOpinion(p) {
+      const kind = p.second && p.second.result;
+      if (kind === 'approved') return ['ok', 'A second AI (' + modelName(p.second_model) + ') solved the exercise on its own and confirms this solution.'];
+      if (kind === 'corrected') return ['ok', 'A second AI (' + modelName(p.model) + ') checked the first solution and corrected it. This is the corrected solution.'];
+      if (kind === 'missing') return ['unk', 'A second AI was to check this solution too, but it could not be asked today.'];
+      return null;
+    }
 
-      const input = document.getElementById('licenceInput');
-      const note = document.getElementById('redeemNote');
-      const redeem = document.getElementById('redeemBtn');
-      input.focus();
+    function renderSolution(rec) {
+      const s = rec.payload.solution || {}, check = rec.check;
+      const root = openDialog('Full solution', false);
 
-      async function submit() {
-        const licenceKey = input.value.trim();
-        if (!licenceKey) { note.textContent = 'Paste the key first.'; return; }
+      const nothingToCheck = check.status === 'unverified' && s.has_closed_form === false;
+      const v = VERDICTS[check.status] || VERDICTS.unverified;
+      root.appendChild(node('div', 'sol-verdict ' + v[0], nothingToCheck ? 'There is no closed-form formula here, so there was nothing to check numerically.' : v[1]));
+      if (rec.byAuthor) root.appendChild(node('div', 'sol-verdict unk', 'This page could not read the equation as it was typed. The check uses the equation as the AI read it: ' + s.equation_as_program));
+      const second = secondOpinion(rec.payload);
+      if (second) root.appendChild(node('div', 'sol-verdict ' + second[0], second[1]));
 
-        redeem.disabled = true;
-        note.textContent = 'Checking your payment, then solving. This can take a minute.';
-        try {
-          const r = await fetch(`${API_BASE}/api/full-solution`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ licenceKey, equation: paidEquation || readEquation() }),
-          });
-          const data = await r.json();
-          if (!r.ok) throw new Error(data.error || 'Could not produce a solution');
-          showSolution(escapeHtml(data.solution), false);
-        } catch (e) {
-          // Leave the form up: a wrong key is worth retyping, and the key is
-          // only spent once the API accepts it.
-          redeem.disabled = false;
-          note.textContent = e.message;
+      root.appendChild(node('div', 'sol-part', 'The equation'));
+      root.appendChild(mathInto(node('div', 'sol-math'), s.equation_latex || rec.equation, true));
+      [s.understood, s.classification, s.method].forEach((txt) => { if (txt) root.appendChild(rich(node('p'), txt)); });
+
+      root.appendChild(node('div', 'sol-part', 'Solution'));
+      steps(root, s.steps);
+
+      const answer = box(root, 'sol-answer', 'Final answer');
+      if (s.final_answer && s.final_answer.latex) answer.appendChild(mathInto(node('div', 'sol-math'), s.final_answer.latex, true));
+      if (s.final_answer && s.final_answer.remark) answer.appendChild(rich(node('div', 'sol-step'), s.final_answer.remark));
+      // y(0) = 1 was typed with the equation: the constant of that one solution, computed here.
+      (rec.initial || []).forEach((q) => {
+        const p = check.points.find((k) => k.x0 === q[0] && k.y0 === q[1]);
+        if (p && p.onSingular === null && Number.isFinite(p.C)) answer.appendChild(node('div', 'sol-step', 'For y(' + fmt(q[0]) + ') = ' + fmt(q[1]) + ' the constant is C = ' + fmt(p.C) + '.'));
+        else if (p && p.onSingular !== null) answer.appendChild(node('div', 'sol-step', 'y(' + fmt(q[0]) + ') = ' + fmt(q[1]) + ' lies on the singular solution.'));
+      });
+
+      if (Array.isArray(s.check_substitution) && s.check_substitution.length) {
+        steps(box(root, 'sol-subst', 'Check by substitution'), s.check_substitution);
+      }
+
+      // The slope the formula gives against the slope the equation gives: at each point of
+      // the page, and at one more point further along its curve.
+      const slopeRows = [];
+      check.points.forEach((p) => {
+        [p.slope, p.slopeAlong].forEach((sl) => {
+          if (sl) slopeRows.push(['(' + tidyNumber(sl.x, 4) + ', ' + tidyNumber(sl.y, 4) + ')', fmt(sl.formula), fmt(sl.equation), sci(sl.diff)]);
+        });
+      });
+      if ((Array.isArray(s.check_numeric) && s.check_numeric.length) || slopeRows.length) {
+        const numeric = box(root, 'sol-num', 'Numeric check');
+        steps(numeric, s.check_numeric);
+        if (slopeRows.length) {
+          numeric.appendChild(node('div', 'sol-sub', 'Recomputed on your device: each point of the page, and one more point on its curve'));
+          table(numeric, ['point', 'slope of the formula', 'slope of the equation', 'difference'], slopeRows);
         }
       }
 
+      const curveRows = check.points.map((p) => {
+        if (p.onSingular !== null) return [pointText(p), 'lies on the singular solution', '-', '-', '-', '-', '-'];
+        const c = [p.implicit, p.explicit].find((k) => k && k.errFine !== null) || p.implicit || p.explicit;
+        if (!c) return [pointText(p), 'not checked: ' + (p.why || 'no formula'), '-', '-', '-', '-', '-'];
+        const span = c.steps ? fmt(c.from) + ' to ' + fmt(c.to) : '-';
+        const ratio = Number.isFinite(c.ratio) && c.errFine > 1e-12 ? c.ratio.toFixed(1) : '-';
+        const result = p.verdict === 'ok' ? 'agrees' : p.verdict === 'bad' ? 'DOES NOT AGREE' : 'not decided: ' + (p.why || c.why);
+        return [pointText(p), result, span, c.h ? String(c.h) : '-', sci(c.errCoarse), sci(c.errFine), ratio];
+      });
+      if (s.domain || s.irreversible_steps || s.existence_uniqueness || curveRows.length) {
+        const oracle = box(root, 'sol-oracle', 'Domain, existence and uniqueness, approximations');
+        labelled(oracle, 'Domain', s.domain);
+        labelled(oracle, 'Irreversible steps', s.irreversible_steps);
+        labelled(oracle, 'Existence and uniqueness', s.existence_uniqueness);
+        // No formula at all (an equation without a closed-form solution): a table of dashes
+        // would say nothing. One sentence instead.
+        const noFormula = !(check.formulas && (check.formulas.C || check.formulas.y)) && check.points.every((p) => p.onSingular === null);
+        if (curveRows.length && noFormula) {
+          oracle.appendChild(node('div', 'sol-sub', 'Independent numeric solution'));
+          oracle.appendChild(node('div', 'sol-small', 'There is no formula to compare with here. The curves drawn on the page through your points are the numeric solution (Runge-Kutta).'));
+        } else if (curveRows.length) {
+          oracle.appendChild(node('div', 'sol-sub', 'Independent numeric solution: Runge-Kutta through each point, on your device'));
+          table(oracle, ['point', 'result', 'x from - to', 'step h', 'deviation at h', 'deviation at h/2', 'ratio'], curveRows, 1);
+          oracle.appendChild(node('div', 'sol-small', 'The deviation is how far the formula lies from the numeric curve. For a true solution it is only the error of the numeric method, and that falls about 16 times when the step is halved. A deviation that stays the same means the formula is wrong.'));
+          const tested = [check.formulas && check.formulas.C ? 'C = ' + check.formulas.C : '', check.formulas && check.formulas.y ? 'y = ' + check.formulas.y : ''].filter(Boolean);
+          if (tested.length) oracle.appendChild(node('div', 'sol-small sol-code', 'Formula tested:   ' + tested.join('     and     ')));
+        }
+      }
+
+      (Array.isArray(s.singular_solutions) ? s.singular_solutions : []).forEach((sing, i) => {
+        const sb = box(root, 'sol-sing', 'Singular solution');
+        if (sing.latex) sb.appendChild(mathInto(node('div', 'sol-math'), sing.latex, true));
+        if (sing.explanation) sb.appendChild(rich(node('div', 'sol-step'), sing.explanation));
+        const c = check.singular[i];
+        if (c) {
+          sb.appendChild(node('div', 'sol-small',
+            c.verdict === 'ok' ? 'Checked on your device: it satisfies the equation at ' + c.samples + ' values of x (largest residual ' + sci(c.maxResidual) + ').'
+            : c.verdict === 'bad' ? 'Checked on your device: it does NOT satisfy the equation.'
+            : 'Not checked on your device: ' + c.why + '.'));
+        }
+      });
+
+      if (s.notes) {
+        root.appendChild(node('div', 'sol-part', 'Notes'));
+        root.appendChild(rich(node('p'), s.notes));
+      }
+      check.problems.forEach((p) => root.appendChild(node('p', 'sol-small', p)));
+      root.appendChild(node('div', 'sol-foot',
+        (rec.payload.by === 'collection' ? 'From the collection of solved exercises of Shir Sivroni'
+          : 'Written by ' + modelName(rec.payload.model) + (rec.payload.effort ? ', reasoning effort ' + rec.payload.effort : '')) +
+        '. Everything marked "on your device" was computed here from the equation alone.'));
+    }
+
+    /* ---- asking for a solution, and waiting for it ---- */
+    let solving = null;        // { id, equation, ode, started, stage, misses } while a solution is on its way
+    let lastSolution = null;   // { equation, ode, payload, check } - the same equation is not asked for twice
+    let solvingClock = null;
+
+    // Kept on this device only: the id of the solution on its way, and the last solution.
+    const STORE_JOB = 'df.fullSolution.job', STORE_LAST = 'df.fullSolution.last';
+    const STORE_KEY = 'df.fullSolution.key';      // the last licence key: { key, equation, good: it was not used up }
+    const JOB_LIFE = 30 * 60 * 1000, LAST_LIFE = 24 * 60 * 60 * 1000;
+    function stored(key) { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; } }
+    function store(key, value) {
+      try { if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* private mode: nothing is kept */ }
+    }
+
+    function currentPoints() {
+      return [0, 1, 2].map((i) => [x0s[i], y0s[i]]).filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]));
+    }
+    function runCheck(ode, solution, points) {
+      try {
+        if (window.DFCheck) return window.DFCheck.verify(ode, solution, points, { xmin, xmax });
+      } catch (e) { /* reported below */ }
+      return { status: 'unverified', points: [], singular: [], formulas: {}, problems: ['The checking program could not run on this device.'] };
+    }
+    // The checking program and KaTeX load after this script; a solution that is already
+    // waiting when the page opens is shown once they are here.
+    function whenReady(then) {
+      let tries = 0;
+      (function wait() { if ((window.DFCheck && window.katex) || tries++ > 40) then(); else setTimeout(wait, 150); })();
+    }
+    function show(rec) {
+      whenReady(() => {
+        const solution = rec.payload.solution || {};
+        // An equation this page cannot read is checked by the reading of the one who solved it.
+        rec.byAuthor = !rec.ode && !!compileOde(solution.equation_as_program);
+        const ode = rec.ode || compileOde(solution.equation_as_program);
+        // The points of the page, and before them the condition y(x0) = y0 of the equation itself.
+        rec.initial = ode ? ode.initial : [];
+        const points = rec.initial.concat(currentPoints()).filter((p, i, all) => all.findIndex((q) => q[0] === p[0] && q[1] === p[1]) === i);
+        rec.check = ode ? runCheck(ode, solution, points)
+          : { status: 'unverified', points: [], singular: [], formulas: {}, problems: ['The page cannot read this equation, so it could not test the solution.'] };
+        renderSolution(rec);
+      });
+    }
+    function elapsed() {
+      const sec = Math.max(0, Math.floor((Date.now() - solving.started) / 1000));
+      return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+    }
+    // What is being done at this moment, as the API says it.
+    const STAGES = {
+      astra: 'The AI is solving your equation.',
+      claude_checks: 'The solution is written. A second AI is checking it now.',
+      claude_solves: 'A second AI has taken over and is solving your equation.',
+    };
+    function tick() {
+      if (!solving) return;
+      fullSolutionLabel.textContent = 'Solving ' + elapsed();
+      const clock = document.getElementById('solutionClock'), now = document.getElementById('solutionNow');
+      if (clock) clock.textContent = elapsed();
+      if (now) now.textContent = STAGES[solving.stage] || STAGES.astra;
+    }
+    // Drawn, not an emoji: emoji are missing on older Windows and render as a box.
+    function hourglass() {
+      const NS = 'http://www.w3.org/2000/svg';
+      const el = (tag, attrs, ...kids) => {
+        const n = document.createElementNS(NS, tag);
+        for (const k in attrs) n.setAttribute(k, attrs[k]);
+        kids.forEach((c) => n.appendChild(c));
+        return n;
+      };
+      return el('svg', { class: 'sol-glass', viewBox: '0 0 48 64', role: 'img', 'aria-label': 'Hourglass: the work goes on' },
+        el('defs', {},
+          el('clipPath', { id: 'solGlassTop' }, el('path', { d: 'M10 6 C10 20 22 24 22 32 H26 C26 24 38 20 38 6 Z' })),
+          el('clipPath', { id: 'solGlassBottom' }, el('path', { d: 'M22 32 C22 40 10 44 10 58 H38 C38 44 26 40 26 32 Z' }))),
+        el('g', { class: 'turn' },
+          el('path', { class: 'glass', d: 'M10 6 C10 20 22 24 22 32 C22 40 10 44 10 58 H38 C38 44 26 40 26 32 C26 24 38 20 38 6 Z' }),
+          el('g', { 'clip-path': 'url(#solGlassTop)' }, el('rect', { class: 'sand upper', x: 8, y: 12, width: 32, height: 20 })),
+          el('line', { class: 'stream', x1: 24, y1: 31, x2: 24, y2: 58 }),
+          el('g', { 'clip-path': 'url(#solGlassBottom)' }, el('rect', { class: 'sand lower', x: 8, y: 58, width: 32, height: 20 })),
+          el('path', { class: 'caps', d: 'M7 5 H41 M7 59 H41' })));
+    }
+    function showWorking() {
+      const root = openDialog(offer.access === 'free' ? 'Your free solution is on its way' : 'Your solution is on its way', false);
+      const row = node('div', 'sol-wait'), words = node('div');
+      const clock = node('div', 'sol-clock'), now = node('div', 'sol-now');
+      clock.id = 'solutionClock'; now.id = 'solutionNow';
+      words.appendChild(clock); words.appendChild(now);
+      row.appendChild(hourglass()); row.appendChild(words);
+      root.appendChild(row);
+      root.appendChild(node('p', '', 'This can take several minutes. The whole exercise is solved step by step and then checked, and that needs time. You have not been forgotten: as long as the hourglass runs, the AI is working on your solution.'));
+      root.appendChild(node('p', '', 'You can close this window and go on working. The solution opens by itself when it is ready.'));
+      root.appendChild(node('p', 'sol-small', 'Your equation:  ' + solving.equation));
+      tick();
+    }
+    function stopSolving() {
+      if (solving && solving.timer) clearTimeout(solving.timer);
+      solving = null;
+      store(STORE_JOB, null);
+      clearInterval(solvingClock);
+      fullSolutionBtn.classList.remove('busy');
+      fullSolutionLabel.textContent = offerLabel();
+    }
+    // cameToNothing: the API says that there is no solution. Anything else is only this device
+    // losing touch with work that may well go on.
+    function fail(message, cameToNothing) {
+      const paid = solving && solving.paid;
+      stopSolving();
+      if (cameToNothing) openDialog(paid ? 'No solution, and no charge' : 'No solution this time', true).appendChild(node('p', '', message));
+      else showMessage(message, true);
+      if (!paid) return;
+      const mine = stored(STORE_KEY);
+      if (cameToNothing && mine) store(STORE_KEY, { key: mine.key, equation: mine.equation, good: true });
+      solutionBox.appendChild(node('div', 'sol-verdict ok', cameToNothing
+        ? 'You were not charged for this: your key has not been used up. Type another equation and press the button again - the key is already filled in for you.'
+        : 'Your key is not lost: with the same equation it opens the solution as soon as it is there. Press the button again in a few minutes.'));
+    }
+
+    function arrived(equation, ode, data) {
+      lastSolution = { equation, ode, payload: data, check: null };
+      store(STORE_LAST, { equation, payload: data, at: Date.now() });
+      show(lastSolution);
+    }
+
+    async function poll() {
+      const job = solving;
+      if (!job) return;
+      let data;
+      try {
+        const r = await fetch(`${API_BASE}/api/full-solution?id=${encodeURIComponent(job.id)}`);
+        data = await r.json();
+        if (!r.ok) throw new Error(data.error || 'no answer');
+        job.misses = 0;
+      } catch (e) {
+        // One missed answer is a network hiccup, not a failure: the work goes on at the API.
+        job.misses = (job.misses || 0) + 1;
+        if (job.misses >= 8) { if (solving === job) fail('The solution service stopped answering. Please try again.'); return; }
+        data = { status: 'working' };
+      }
+      if (solving !== job) return;
+      if (data.status === 'done') { stopSolving(); arrived(job.equation, job.ode, data); return; }
+      if (data.status === 'failed') { fail(data.error || 'A solution could not be produced.', true); return; }
+      if (Date.now() - job.started > JOB_LIFE) { fail('This is taking too long. Please try again later.'); return; }
+      // When a second AI joins in, the work continues under a new id.
+      if (data.id && (data.id !== job.id || data.stage !== job.stage)) {
+        job.id = data.id; job.stage = data.stage;
+        store(STORE_JOB, { id: job.id, equation: job.equation, started: job.started, stage: job.stage, paid: job.paid });
+        tick();
+      }
+      job.timer = setTimeout(poll, Date.now() - job.started < 60000 ? 3000 : 5000);
+    }
+    function wait(id, equation, ode, started, firstPoll, stage, paid) {
+      solving = { id, equation, ode, started, stage, paid: !!paid, misses: 0 };
+      store(STORE_JOB, { id, equation, started, stage, paid: !!paid });
+      fullSolutionBtn.classList.add('busy');
+      clearInterval(solvingClock);
+      solvingClock = setInterval(tick, 1000);
+      tick();
+      solving.timer = setTimeout(poll, firstPoll);
+    }
+
+    // Starts a solution. Returns 'pay' when the API wants a licence key first.
+    async function startSolution(equation, ode, licenceKey) {
+      const body = { equation, points: currentPoints() };
+      if (licenceKey) body.licenceKey = licenceKey;
+      const r = await fetch(`${API_BASE}/api/full-solution`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (r.status === 402 && data.error === 'payment_required') return 'pay';
+      // An exercise of the collection, or an equation that was solved before.
+      if (r.ok && data.status === 'done' && data.solution) { arrived(equation, ode, data); return 'done'; }
+      if (!r.ok || !data.id) throw new Error(data.error || 'A solution could not be started. Please try again.');
+      wait(data.id, equation, ode, Date.now(), 3000, data.stage, !!licenceKey);
+      showWorking();
+      return 'started';
+    }
+
+    // After a reload: the last solution is still here, and a solution that was on its way is
+    // waited for again.
+    (function resume() {
+      const last = stored(STORE_LAST);
+      if (last && typeof last.equation === 'string' && last.payload && last.payload.solution && Date.now() - last.at < LAST_LIFE) {
+        lastSolution = { equation: last.equation, ode: compileOde(last.equation), payload: last.payload, check: null };
+      }
+      const job = stored(STORE_JOB);
+      if (job && typeof job.id === 'string' && typeof job.equation === 'string' && Date.now() - job.started < JOB_LIFE) wait(job.id, job.equation, compileOde(job.equation), job.started, 1000, job.stage, job.paid);
+      else store(STORE_JOB, null);
+    })();
+
+    fetch(`${API_BASE}/api/full-solution?info=1`).then((r) => r.json()).then((d) => {
+      if (d && (d.access === 'free' || d.access === 'paid')) { offer = { access: d.access, price: String(d.price || '') }; showOffer(); }
+    }).catch(() => { /* the button stays as it is */ });
+
+    /* ---- paying for a solution ---- */
+    // The window holds the equation as it was when it opened: typing another one while the
+    // Gumroad tab is open does not change what the student pays for.
+    function showPayWindow(equation, ode, shop) {
+      const price = shop.price || offer.price;
+      const root = openDialog('Full solution' + (price ? ' - ' + price : ''), false);
+      const its = node('div', 'sol-math');
+      if (ode) mathInto(its, ode.tex, true); else its.textContent = equation;
+      root.appendChild(its);
+      root.appendChild(node('p', '', 'You get the whole exercise worked out: every step, the final answer, the check by substitution, a numeric check, singular solutions, domain, existence and uniqueness.'));
+      root.appendChild(node('div', 'sol-verdict ok', 'You pay only for a solution that has been checked. If the AI cannot solve your equation, your key is not used up: it is good for any other equation.'));
+      root.appendChild(node('p', '', shop.ready ? 'This solution is ready: it opens as soon as you enter your key.' : 'After you enter your key the AI solves and checks your equation. This can take several minutes, and the solution opens here by itself.'));
+
+      root.appendChild(node('div', 'pay-step', '1.  Pay'));
+      const pay = node('a', '', 'Pay' + (price ? ' ' + price : '') + ' on Gumroad');
+      pay.id = 'payLink'; pay.href = shop.url; pay.target = '_blank'; pay.rel = 'noopener';
+      root.appendChild(pay);
+      root.appendChild(node('p', 'sol-small', 'It opens in a new tab. After the payment Gumroad shows you a licence key, and mails it to you as well. Copy it and come back to this tab.'));
+
+      root.appendChild(node('div', 'pay-step', '2.  Paste your licence key'));
+      const input = node('input');
+      input.id = 'licenceInput'; input.type = 'text'; input.spellcheck = false; input.autocomplete = 'off';
+      input.placeholder = 'XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX';
+      input.setAttribute('aria-label', 'Licence key');
+      root.appendChild(input);
+      const redeem = node('button', 'btn', 'Get my solution');
+      redeem.id = 'redeemBtn'; redeem.type = 'button';
+      root.appendChild(redeem);
+      const note = node('p');
+      note.id = 'payNote'; note.setAttribute('role', 'status');
+      root.appendChild(note);
+      const say = (text, busy) => { note.textContent = text; note.className = busy ? 'busy' : ''; };
+
+      // A key of this student that is still good, or that has already opened this very solution.
+      const mine = stored(STORE_KEY);
+      if (mine && typeof mine.key === 'string' && (mine.good || mine.equation === equation)) {
+        input.value = mine.key;
+        redeem.classList.add('awaited');
+        say(mine.good ? 'Your key from before is still good. There is nothing to pay: press "Get my solution".' : 'You have already paid for this equation: press "Get my solution".', true);
+      }
+      pay.addEventListener('click', () => { redeem.classList.add('awaited'); });
+
+      async function submit() {
+        const key = input.value.trim();
+        if (!key) { say('Paste the key first.'); input.focus(); return; }
+        redeem.disabled = true;
+        say('Checking your key ...', true);
+        try {
+          const how = await startSolution(equation, ode, key);
+          if (how === 'pay') throw new Error('That licence key was not recognised. Copy it once more from the receipt, whole.');
+          store(STORE_KEY, { key, equation, good: false });
+        } catch (e) {
+          // The window stays: a key that was copied badly is worth pasting again.
+          redeem.disabled = false;
+          say(e.message);
+        }
+      }
       redeem.addEventListener('click', submit);
       input.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
     }
 
+    async function openPayWindow(equation, ode) {
+      const r = await fetch(`${API_BASE}/api/create-checkout`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ equation }),
+      });
+      const shop = await r.json().catch(() => ({}));
+      // Only Gumroad's own address is ever offered as the place to pay.
+      if (!r.ok || !/^https:\/\/([a-z0-9-]+\.)?gumroad\.com\//i.test(shop.url || '')) throw new Error(shop.error || 'The payment page could not be opened. Please try again.');
+      showPayWindow(equation, ode, shop);
+    }
+
     fullSolutionBtn.addEventListener('click', async () => {
+      if (solving) { showWorking(); return; }                 // a solution is on its way: show the wait again
+      // The opening demonstration drags a point. It ends here, and the point goes back to its
+      // place before the points are read.
+      if (introRunning) {
+        introAbort = true;
+        for (let i = 0; introRunning && i < 40; i++) await new Promise((r) => setTimeout(r, 25));
+        if (solving) { showWorking(); return; }
+      }
       const equation = readEquation();
-      if (!equation) { showSolution('Type an equation first.', true); return; }
-
+      if (!equation) { showMessage('Type an equation first.', true); return; }
+      // Same equation: the solution is already here. It is checked again at the points as
+      // they are now - moving a point costs nothing.
+      if (lastSolution && lastSolution.equation === equation) { show(lastSolution); return; }
+      // What is only half typed, or no equation of the first order, is said at once. A sign or a
+      // function this page does not know is no reason to refuse: the AI may well know it.
+      const r = window.DFRead.read(equation);
+      if (!r.ok && !r.unknown) { showMessage(r.error, true); return; }
+      const ode = r.ok ? r : null;
       fullSolutionBtn.disabled = true;
-      showSolution('Opening checkout&hellip;', false);
-
+      showMessage('One moment ...', false);
       try {
-        const r = await fetch(`${API_BASE}/api/create-checkout`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ equation }),
-        });
-        const data = await r.json();
-        if (!r.ok || !data.url) throw new Error(data.error || 'Could not start checkout');
-        paidEquation = equation;
-        // A new tab, not a navigation: this page has to survive to hold the
-        // equation and to take the licence key when they come back.
-        window.open(data.url, '_blank', 'noopener');
-        showRedeemForm();
+        if (offer.access === 'paid' || await startSolution(equation, ode, '') === 'pay') await openPayWindow(equation, ode);
       } catch (e) {
-        showSolution(escapeHtml(e.message), true);
+        showMessage(e.message, true);
       } finally {
         fullSolutionBtn.disabled = false;
       }
@@ -2329,8 +2703,9 @@
         }, 200);
         setTimeout(() => clearInterval(check), 5000);
       }
-      // Always run intro on page load
-      setTimeout(runIntro, 1000);
+      // Always run intro on page load - unless a solution is on its way or already open: the
+      // intro drags the points, and the solution is checked at the points.
+      setTimeout(() => { if (!solving && !solutionPanel.classList.contains('open')) runIntro(); }, 1000);
     }
 
     if(document.readyState === 'complete') boot();

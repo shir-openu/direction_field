@@ -1,0 +1,114 @@
+// node test/equation-reader.test.mjs
+// The reader of equations: what people type, and what it must be read as.
+import '../equation-reader.js';
+const { read } = globalThis.DFRead;
+let failed = 0, passed = 0;
+const show = (r) => r.ok ? r.plain : 'NOT READ: ' + r.error;
+function check(name, ok, got) { if (ok) passed++; else { failed++; console.log('FAIL ' + name + '   got ' + got); } }
+
+// The slope of the page's reading against a formula written here by hand, at places where nothing is special.
+const PLACES = [[0.7, 1.3], [1.6, 0.45], [2.2, 1.9], [0.35, 0.8], [1.1, 2.4]];
+function slope(text, f, more = {}) {
+  const r = read(text);
+  if (!r.ok) return check(text, false, show(r));
+  const bad = PLACES.find(([x, y]) => { const a = r.slope(x, y), b = f(x, y); return !(Math.abs(a - b) <= 1e-9 * (1 + Math.abs(b))); });
+  check(text, !bad, bad && show(r) + ' slope ' + r.slope(...bad) + ' instead of ' + f(...bad) + ' at ' + bad);
+  for (const k in more) check(text + '  ' + k, JSON.stringify(r[k]) === JSON.stringify(more[k]), JSON.stringify(r[k]));
+}
+const { sin, cos, tan, exp, log, sqrt, abs, sinh, cbrt, atan, PI, E } = Math;
+
+/* ---- two exercises that the page could not read until 2026-12-28 ---- */
+slope('(2x^2y+xy^2)*y\' = 2x*y^2 + y^3 + x^4*cosx*e^(-y/x)', (x, y) => (2 * x * y * y + y ** 3 + x ** 4 * cos(x) * exp(-y / x)) / (2 * x * x * y + x * y * y));
+slope("y'=(1-cos(xy))*exp(sin(xy))", (x, y) => (1 - cos(x * y)) * exp(sin(x * y)));
+
+/* ---- products and functions without signs ---- */
+slope("y' = 2x^2y", (x, y) => 2 * x * x * y);
+slope("y' = x(y+1)", (x, y) => x * (y + 1));
+slope("y' = (x+1)(y-2)", (x, y) => (x + 1) * (y - 2));
+slope("y' = y(x+1)", (x, y) => y * (x + 1));
+slope("y' = xcosy", (x, y) => x * cos(y));
+slope("y' = sin2x", (x) => sin(2 * x));
+slope("y' = 3sin 2x cos y", (x, y) => 3 * sin(2 * x) * cos(y));
+slope("y' = sin^2 x + sin x^2", (x) => sin(x) ** 2 + sin(x * x));
+slope("y' = ln|x|/y", (x, y) => log(abs(x)) / y);
+slope("y' = e^x y", (x, y) => exp(x) * y);
+slope("y' = e^-x^2", (x) => exp(-x * x));
+slope("y' = -x^2", (x) => -x * x);
+slope("y' = 1/2x", (x) => x / 2);
+slope("y' = xsinhx + arctan y", (x, y) => x * sinh(x) + atan(y));
+slope("y' = y^(2/3) - (x-3)^(1/3)", (x, y) => cbrt(y) ** 2 - cbrt(x - 3));
+slope("y' = 5e-3 y + .5", (x, y) => 0.005 * y + 0.5);
+slope("tan(x)*y", (x, y) => tan(x) * y);
+slope("y' = Sin(X)*Y", (x, y) => sin(x) * y);
+slope("DY/DX = SIN(X)*Y", (x, y) => sin(x) * y);
+slope("Dy/dx = x*y", (x, y) => x * y);
+slope("Solve: y' = x + y", (x, y) => x + y);
+
+/* ---- every way to write the derivative ---- */
+for (const t of ["y' = xy", 'y\u2032 = xy', 'dy/dx = xy', 'dy = xy dx', 'xy dx - dy = 0', "y' - xy = 0", "2y' = 2xy", '\\frac{dy}{dx} = xy', '\\dot{y} = xy', "y'(x) = x y(x)", 'dx/dy = 1/(xy)', 'xy', "y^{\\prime}=xy", "x' = 1/(xy)"]) slope(t, (x, y) => x * y);
+slope('(x+y)dx + (x-y)dy = 0', (x, y) => -(x + y) / (x - y));
+slope("(y')^2 = 4y", (x, y) => 2 * sqrt(y));
+slope("y = xy' + (y')^3", (x, y) => read("y = xy' + (y')^3").slope(x, y));
+check("y = xy' + (y')^3 satisfies itself", PLACES.every(([x, y]) => { const r = read("y = xy' + (y')^3"), m = r.slope(x, y); return abs(x * m + m ** 3 - y) < 1e-6; }));
+
+/* ---- LaTeX and signs from other keyboards ---- */
+slope('y\' = \\frac{y}{x} + \\sqrt{1+y^{2}}\\,\\cos x', (x, y) => y / x + sqrt(1 + y * y) * cos(x));
+slope('$$y\' = \\left(1-\\cos\\left(xy\\right)\\right)e^{\\sin xy}$$', (x, y) => (1 - cos(x * y)) * exp(sin(x * y)));
+slope('y\u2019 = x\u00b2 \u2212 2\u00b7y\u00b3 \u00f7 \u221a(x)', (x, y) => x * x - 2 * y ** 3 / sqrt(x));
+slope("y' = 0,5x", (x) => 0.5 * x);
+slope("y' = \u03c0 sin(\u03c0 x)", (x) => PI * sin(PI * x));
+
+/* ---- conditions, constants, other letters ---- */
+slope("y' = x + y, y(0) = 1", (x, y) => x + y, { initial: [[0, 1]] });
+slope("y' = x + y; y(pi/2) = -1/2", (x, y) => x + y, { initial: [[PI / 2, -0.5]] });
+slope('\\begin{cases} y\' = xy \\\\ y(1) = e \\end{cases}', (x, y) => x * y, { initial: [[1, E]] });
+slope("y' = ay - by^2, a = 2", (x, y) => 2 * y - y * y, { constants: { a: 2, b: 1 } });
+slope("z' = 2tz", (x, y) => 2 * x * y, { renamed: { z: 'y', t: 'x' } });
+slope('dP/dt = kP(1-P/K), K = 4', (x, y) => y * (1 - y / 4), { constants: { k: 1, K: 4 }, renamed: { P: 'y', t: 'x' }, plain: 'dy/dx = k*y*(1 - y/K)' });
+slope('dT/dt = -k(T - T_0), T_0 = 20, T(0) = 100', (x, y) => -(y - 20), { constants: { k: 1, T_0: 20 }, initial: [[0, 100]] });
+slope("T' = -k(T-T0), T0=20", (x, y) => -(y - 20), { constants: { k: 1, T_0: 20 } });
+slope('dN/dt = rN(t) - H', (x, y) => y - 1, { constants: { r: 1, H: 1 } });
+slope("m v' = m g - k v", (x, y) => 1 - y, { constants: { m: 1, g: 1, k: 1 } });
+slope("R Q' + Q/C = E", (x, y) => 1 - y, { constants: { R: 1, c: 1, E: 1 } });      // C is kept for the constant of integration
+slope("y' = E^x", (x) => exp(x));
+slope("P' = p(1-p)", (x, y) => y * (1 - y));                                       // the phone made the first letter a capital
+slope("y' = \\lambda_1 y - \\alpha", (x, y) => y - 1, { constants: { lambda_1: 1, alpha: 1 } });
+slope('y\' = \\frac{y}{x} \\qquad (x > 0)', (x, y) => y / x);
+
+/* ---- what cannot be read is said, never guessed ---- */
+function refused(text, words, unknown) {
+  const r = read(text);
+  check('refused: ' + text, !r.ok && words.test(r.error) && !!r.unknown === unknown, show(r) + ' unknown=' + r.unknown);
+}
+refused("y' = x2 + y2", /Is "x2" a power/, false);
+refused("y' = e2x", /Is "e2" a power/, false);
+refused("y'' + y = 0", /second derivative/, false);
+refused('x^2 + y^2 = 1', /no y' in this equation/, false);
+refused("y' = x/", /ends too soon/, false);
+refused("y' = (x+1", /not closed/, false);
+refused("y' = x = 3", /more than one =/, false);
+refused("y' = xy, y' = x", /two equations/, false);
+refused("y' = tx + y", /three letters/, false);
+refused("y' = Cx + c", /C and a c/, false);
+refused("y' = \\log_2 x", /base 2/, true);
+refused("y' = erf(x)", /I do not know "erf"/, true);          // unknown: somebody else may know it
+refused("y' + p(x)y = q(x)", /function p/, true);
+refused('tell me a story', /I do not know "tell"/, false);     // no equation at all: nobody is asked
+refused('', /Type an equation/, false);
+
+/* ---- one equation, one key ---- */
+const same = [["y' = 2x^2y", '2*x^2*y', 'dy = 2x\u00b2y dx', '\\frac{dy}{dx}=2x^{2}y', "y'/2 = x^2 y"], ['y dx - x dy = 0', "-xy' + y = 0", "y' = y/x"], ["y' = ay", "y' = a*y, a = 3", "a y = y'"], ["(y')^2 = 4y", "(y')^2=4*y", "y'*y' = 4y", "2(y')^2 - 8y = 0"],
+  ["y = xy' + (y')^2", "(y')^2 + x*y' - y = 0", "2y = 2xy' + 2(y')^2", "y^2 = y(xy' + (y')^2)"], ["y'(y' - x) = 0", "(y')^2 = xy'"], ["y' = e^{y'} - x", "y'=e^(y')-x"]];
+for (const group of same) { const keys = group.map((t) => read(t).key()); check('one key: ' + group.join('  |  '), keys.every((k) => k && k === keys[0]), keys.join(' ')); }
+const others = ["(y')^2 = 4y", "y' = 2sqrt(y)", "y'(y' - 2x) = 0", "y' = 2x", "(y')^3 = 4y", "y' = e^{y'}", "y' = y", "y' = ay", "y' = by", "y' = 2y", "y' = y + 1e-3", "y' = xy", "y' = x + y", "y' = y/x", "y' = -y/x", "y' = k*P", "y' = sin x", "y' = sin y"];
+check('other equations have other keys', new Set(others.map((t) => read(t).key())).size === others.length, others.map((t) => read(t).key()).join(' '));
+
+/* ---- what is read can be read again, and means the same ---- */
+for (const t of ["y' = -x^2 - (-y)", "y' = x - (y - 1)", "y' = x/(y/2)", "y' = (x/y)/2", "y' = (x+1)^(-2)", "y' = 2^-x", "y' = (-x)^2", "y' = sin(x)^2 cos y", "y' = |x - y| sqrt(x)", 'dT/dt = -k(T - T_{env})', "(y')^2 = x + y", "y' = x^(y+1)", "y' = -(x+y)*2", '(x^2 - y^2)dx + 2xy dy = 0', "y' = \\sqrt[3]{x+y}", "y' = lg x + y"]) {
+  const a = read(t), b = a.ok ? read(a.plain) : a, c = a.ok ? read(a.tex) : a;
+  check('written in plain signs and read again: ' + t, b.ok && b.key() === a.key(), show(a) + ' -> ' + show(b));
+  check('written in LaTeX and read again: ' + t, c.ok && c.key() === a.key(), a.tex + ' -> ' + show(c));
+}
+
+console.log((failed ? '\nFAILED: ' + failed : '\nALL PASS') + '   (' + passed + ' checks)');
+process.exit(failed ? 1 : 0);

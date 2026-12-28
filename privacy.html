@@ -14,13 +14,23 @@ p { margin: 12px 0; }
 <body>
 <h1>Privacy Policy</h1>
 <p><strong>ODE Direction Field Visualizer</strong></p>
-<p>Last updated: April 3, 2026</p>
+<p>Last updated: December 28, 2026</p>
 
 <h2>Overview</h2>
 <p>ODE Direction Field Visualizer is a mathematical visualization tool. We are committed to protecting your privacy.</p>
 
 <h2>Data Collection</h2>
-<p>This app does <strong>not collect, store, or transmit any personal data</strong>. All computations are performed locally on your device.</p>
+<p>This app does <strong>not collect, store, or transmit any personal data</strong>. The direction field and the solution curves are computed locally on your device. The only thing that is ever sent anywhere is described under <em>Full Solution</em> below, and only when you ask for it.</p>
+
+<h2>Full Solution (optional)</h2>
+<p>If you press <strong>Get the full solution</strong>, the equation you typed and the three initial points on the screen are sent to our server and from there to OpenAI, whose AI model writes the solution. When a second opinion is needed, or when that model is not available, the equation, the points and the solution are also sent to Anthropic, whose AI model checks the solution or writes it. Nothing else is sent: no name, no account, no contacts, no location and no device identifier.</p>
+<p>As with any internet request, the server sees the IP address the request comes from. Our server uses it only to count how many free solutions an address has received that day. It does not store the address, only a one-way code made from it that is different every day. The company that runs the server (Vercel) may keep technical logs of requests, as any web service does.</p>
+<p>Both companies state that data sent through their API is not used to train their models unless the customer agrees to it, and we have not agreed to it. OpenAI states that it stores requests and answers for at least 30 days: <a href="https://developers.openai.com/api/docs/guides/your-data">Data controls in the OpenAI platform</a>. What is sent to Anthropic we delete there after about two days; its own rules are here: <a href="https://platform.claude.com/docs/en/manage-claude/api-and-data-retention">API and data retention</a>.</p>
+<p>The solution you receive is also kept on your own device for one day, so that asking again for the same equation does not send it again. Please do not type personal information into the equation field.</p>
+  <p>A solution that has passed our check is also kept on our server, together with its equation and with nothing that says who asked for it. The next person who asks for the same equation receives it at once.</p>
+
+  <h2>Paying for a Solution (web page)</h2>
+  <p>On the web page a full solution is bought through Gumroad, which handles the payment, the card details and the receipt: <a href="https://gumroad.com/privacy">Gumroad privacy policy</a>. We never see your card details. You receive a licence key and enter it on our page. Our server asks Gumroad whether the key is valid and notes which equation it was used for, under a one-way code and not under the key itself. The key is also kept on your own device, so that you do not have to type it again.</p>
 
 <h2>No Account Required</h2>
 <p>The app does not require registration, login, or any personal information to use.</p>
@@ -29,7 +39,7 @@ p { margin: 12px 0; }
 <p>The app does not use any analytics, tracking, or advertising services.</p>
 
 <h2>No Network Access Required</h2>
-<p>The app functions fully offline. No internet connection is required for core functionality.</p>
+<p>The direction field functions fully offline. An internet connection is needed only for the optional full solution.</p>
 
 <h2>Sharing Feature</h2>
 <p>The app includes an optional share feature that uses your device's native share dialog. Any data shared (equations, images) is handled by the apps you choose to share with, not by us.</p>

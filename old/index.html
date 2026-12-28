@@ -1,0 +1,2350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <!-- The site as it was from 8 September to 28 December 2026, kept to go back to.
+       Everything works except the button that sold a solution: the server behind it has changed.
+       The site of today:  https://shir-openu.github.io/direction_field/
+       This version's code, with its server:  https://github.com/shir-openu/direction_field/tree/89d64475acd18cb070bd83da961d9a7255c895bf -->
+  <meta name="robots" content="noindex">
+  <style>#fullSolutionBtn { display: none !important; }</style>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
+  <title>ODE Direction Field Visualizer</title>
+  <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/mathquill/0.10.1/mathquill.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css">
+  <style>
+    /* ===== CSS VARIABLES ===== */
+    :root {
+      --bg: #0a0e1a;
+      --bg2: #0f1528;
+      --panel: rgba(17, 24, 39, 0.75);
+      --panel-solid: #111827;
+      --ink: #e5e7eb;
+      --muted: #8b95a5;
+      --grid: #1a2236;
+      --axis: #d1d5db;
+      --field: #7ba3c4;
+      --c1: #60a5fa;
+      --c2: #34d399;
+      --c3: #f87171;
+      --handle-outline: #0a0e1a;
+      --control-bg: rgba(15, 23, 42, 0.8);
+      --control-border: rgba(56, 78, 112, 0.5);
+      --control-hover: #1b2638;
+      --accent: #f59e0b;
+      --accent-glow: rgba(245, 158, 11, 0.25);
+      --glass: rgba(255,255,255,0.04);
+      --glass-border: rgba(255,255,255,0.08);
+      --radius: 14px;
+      --transition: 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+    [data-theme="light"] {
+      --bg: #f0f2f5;
+      --bg2: #e8ebef;
+      --panel: rgba(255,255,255,0.82);
+      --panel-solid: #ffffff;
+      --ink: #1a1a2e;
+      --muted: #5a6270;
+      --grid: #d0d4dc;
+      --axis: #333;
+      --field: #5a7fa0;
+      --handle-outline: #fff;
+      --control-bg: rgba(255,255,255,0.85);
+      --control-border: rgba(0,0,0,0.12);
+      --control-hover: #e8ebef;
+      --glass: rgba(255,255,255,0.5);
+      --glass-border: rgba(0,0,0,0.08);
+    }
+
+    /* ===== RESET & BASE ===== */
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      color: var(--ink);
+      background: var(--bg);
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* ===== ANIMATED BACKGROUND ===== */
+    .bg-gradient {
+      position: fixed; inset: 0; z-index: 0; pointer-events: none;
+      background:
+        radial-gradient(ellipse 600px 400px at 20% 20%, rgba(96,165,250,0.08), transparent),
+        radial-gradient(ellipse 500px 350px at 80% 80%, rgba(245,158,11,0.06), transparent),
+        radial-gradient(ellipse 400px 300px at 50% 50%, rgba(52,211,153,0.05), transparent);
+    }
+
+    /* ===== LAYOUT ===== */
+    .app { position: relative; z-index: 1; max-width: 1200px; margin: 0 auto; padding: 16px; }
+
+    /* ===== HERO ===== */
+    .hero {
+      text-align: center;
+      padding: 32px 16px 20px;
+      animation: fadeInDown 0.6s ease-out;
+    }
+    .hero-title {
+      font-size: clamp(22px, 4vw, 36px);
+      font-weight: 700;
+      letter-spacing: -0.5px;
+      margin: 0 0 8px;
+      background: linear-gradient(135deg, var(--c1), var(--accent), var(--c2));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+    .hero-sub {
+      font-size: clamp(13px, 2vw, 16px);
+      color: var(--muted);
+      margin: 0 0 12px;
+      line-height: 1.5;
+    }
+    .badges {
+      display: flex; flex-wrap: wrap; justify-content: center; gap: 8px;
+    }
+    .badge {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px;
+      padding: 5px 12px;
+      border-radius: 20px;
+      background: var(--glass);
+      border: 1px solid var(--glass-border);
+      color: var(--muted);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+    .badge svg { width: 14px; height: 14px; opacity: 0.7; }
+
+    /* ===== GLASS PANELS ===== */
+    .glass {
+      background: var(--panel);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--glass-border);
+      border-radius: var(--radius);
+      box-shadow: 0 4px 24px rgba(0,0,0,0.15), 0 1px 3px rgba(0,0,0,0.1);
+      transition: box-shadow var(--transition);
+    }
+
+    /* ===== EQUATION BAR ===== */
+    .eq-bar {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+      padding: 14px 16px;
+      margin-bottom: 12px;
+      animation: fadeInDown 0.6s ease-out 0.1s both;
+      position: relative; z-index: 50; /* above toolbar so autocomplete dropdown shows */
+    }
+    .eq-input-wrap {
+      flex: 1; min-width: 260px;
+      display: flex; align-items: center; gap: 8px;
+      background: var(--control-bg);
+      border: 1.5px solid var(--accent);
+      border-radius: 10px;
+      padding: 8px 14px;
+      box-shadow: 0 0 0 3px var(--accent-glow);
+      transition: box-shadow var(--transition);
+    }
+    .eq-input-wrap:focus-within {
+      box-shadow: 0 0 0 4px var(--accent-glow), 0 0 20px var(--accent-glow);
+    }
+    .eq-label { font-size: 14px; font-weight: 600; color: var(--accent); white-space: nowrap; }
+    .plain {
+      flex: 1; min-width: 180px; width: 100%; border: none; outline: none;
+      font-size: 16px; font-family: 'JetBrains Mono', 'Fira Code', monospace;
+      background: transparent; color: var(--ink);
+      resize: none; overflow: hidden; line-height: 1.4;
+      padding: 4px 0;
+      font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    }
+    textarea.plain { display: block; min-height: 24px; }
+    .mq-editable-field, .mq-math-mode { min-height: 32px; }
+
+    /* KaTeX rendered display */
+    .eq-rendered {
+      padding: 6px 14px;
+      font-size: 18px;
+      min-height: 32px;
+      display: flex; align-items: center;
+      color: var(--ink);
+    }
+
+    /* ===== TOOLBAR ===== */
+    .toolbar {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+      padding: 10px 16px;
+      margin-bottom: 12px;
+      animation: fadeInDown 0.6s ease-out 0.15s both;
+      position: relative; z-index: 40; /* above canvas so presets dropdown shows */
+    }
+    .tool-group {
+      display: flex; align-items: center; gap: 6px;
+    }
+    .tool-sep {
+      width: 1px; height: 24px; background: var(--glass-border); margin: 0 4px;
+    }
+
+    /* Buttons & controls */
+    .btn {
+      display: inline-flex; align-items: center; gap: 5px;
+      background: var(--control-bg);
+      color: var(--ink);
+      border: 1px solid var(--control-border);
+      padding: 7px 14px;
+      border-radius: 10px;
+      cursor: pointer;
+      font-size: 13px; font-weight: 500;
+      transition: all var(--transition);
+      white-space: nowrap;
+    }
+    .btn:hover { background: var(--control-hover); border-color: var(--accent); }
+    .btn:active { transform: scale(0.97); }
+    .btn svg { width: 15px; height: 15px; }
+
+    /* The rest of the row is deliberately neutral. These three are the controls a
+       first-time visitor has to find, and against either background a near-invisible
+       outlined pill reads as a label rather than something you can press - so they
+       get a filled colour instead. Amber on the theme switch because the page already
+       uses it as its accent and it matches what the button does. */
+    #presetsBtn { background: #8324c4; border-color: #8324c4; color: #fff; }
+    #presetsBtn:hover { background: #9436d6; border-color: #9436d6; }
+    #themeToggle { background: var(--accent); border-color: var(--accent); color: #1f1400; }
+    #themeToggle:hover { background: #fbaa2c; border-color: #fbaa2c; }
+    /* Inline styles on this one, so the override has to win on specificity. */
+    #replayIntro { background: #009e96 !important; border-color: #009e96 !important; color: #fff !important; }
+    #replayIntro:hover { background: #00b3aa !important; border-color: #00b3aa !important; }
+
+    /* None of these reuse the curve colours (#60a5fa blue, #34d399 green,
+       #f87171 red) - those mean "solution 1/2/3" in the plot, and repeating them
+       on buttons would imply a link that isn't there. Reset stays a muted slate
+       because it undoes work and shouldn't compete for attention. */
+    #exportPng { background: #1d4ed8; border-color: #1d4ed8; color: #fff; }
+    #exportPng:hover { background: #2563eb; border-color: #2563eb; }
+    #shareBtn { background: #e71dca; border-color: #e71dca; color: #fff; }
+    #shareBtn:hover { background: #f43ada; border-color: #f43ada; }
+    #resetPoints { background: #64748b; border-color: #64748b; color: #fff; }
+    #resetPoints:hover { background: #7688a0; border-color: #7688a0; }
+    /* The only button that costs money, so it is the only gold one - raised and
+       lit from above the way a card-payment button is, so it reads as "this
+       charges me" rather than as one more control. */
+    #fullSolutionBtn {
+      background: linear-gradient(180deg, #f7d264 0%, #e0a613 55%, #c98d08 100%);
+      border-color: #a97505; color: #3a2600; font-weight: 800; letter-spacing: 0.2px;
+      box-shadow: inset 0 1px 0 rgba(255,247,214,0.85), 0 2px 10px rgba(201,141,8,0.35);
+    }
+    #fullSolutionBtn:hover {
+      background: linear-gradient(180deg, #ffe07f 0%, #eeb51f 55%, #d99a0c 100%);
+      border-color: #b98206;
+    }
+    #fullSolutionBtn:active { transform: translateY(1px); box-shadow: inset 0 1px 3px rgba(120,80,0,0.35); }
+    #fullSolutionBtn:disabled { opacity: 0.6; cursor: wait; }
+    #fullSolutionBtn svg { stroke: #3a2600; }
+
+    /* Where the purchased solution appears. It used to sit in the status bar
+       under the canvas, which put it below the fold - a student who had just
+       paid could not see where to redeem. It is a dialog over the page now,
+       so it cannot be missed. */
+    #solutionPanel {
+      display: none; position: fixed; inset: 0; z-index: 9999;
+      background: rgba(6, 10, 20, 0.75); padding: 28px 20px;
+      overflow-y: auto; justify-content: center; align-items: flex-start;
+    }
+    #solutionPanel.open { display: flex; }
+    #solutionBox {
+      position: relative; width: 100%; max-width: 760px; margin: auto;
+      padding: 24px 26px 26px; background: var(--panel-solid); color: var(--ink);
+      border: 1px solid var(--control-border); border-top: 4px solid #e0a613;
+      border-radius: var(--radius); line-height: 1.65; font-size: 15px;
+      white-space: pre-wrap; overflow-x: auto;
+      box-shadow: 0 18px 50px rgba(0,0,0,0.5);
+    }
+    #solutionBox h3 { margin: 0 0 10px; font-size: 17px; color: #e0a613; }
+    #solutionBox .sol-err { color: #f87171; }
+    #solutionClose {
+      position: absolute; top: 10px; right: 12px; width: 30px; height: 30px;
+      padding: 0; border-radius: 8px; border: 1px solid var(--control-border);
+      background: var(--control-bg); color: var(--ink);
+      font-size: 18px; line-height: 1; cursor: pointer;
+    }
+    #solutionClose:hover { border-color: #e0a613; color: #e0a613; }
+    /* The redeem form. The panel is pre-wrap for the solution text, so these
+       need explicit margins rather than relying on collapsing ones. */
+    #solutionPanel p { margin: 0 0 10px; font-size: 13px; opacity: 0.85; }
+    #licenceInput {
+      width: 100%; max-width: 420px; margin: 0 0 10px; padding: 9px 12px;
+      border: 1px solid var(--control-border); border-radius: 10px;
+      background: var(--control-bg); color: var(--ink);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 14px;
+    }
+    #licenceInput:focus { outline: none; border-color: #0f9d58; }
+    /* Pulses until it is pressed - after paying, this is the one thing left to
+       do, and a still button in a dialog full of text gets read as a label. */
+    #redeemBtn {
+      display: block; background: #0f9d58; border-color: #0f9d58; color: #fff;
+      font-weight: 700; animation: redeemPulse 1.25s ease-in-out infinite;
+    }
+    #redeemBtn:disabled { opacity: 0.6; cursor: wait; animation: none; }
+    @keyframes redeemPulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(15,157,88,0.65); }
+      50%      { box-shadow: 0 0 0 9px rgba(15,157,88,0); }
+    }
+    @media (prefers-reduced-motion: reduce) { #redeemBtn { animation: none; } }
+
+    .select {
+      padding: 7px 12px; border: 1px solid var(--control-border); border-radius: 10px;
+      background: var(--control-bg); color: var(--ink); font-size: 13px;
+      cursor: pointer; transition: border-color var(--transition);
+    }
+    .select:hover { border-color: var(--accent); }
+
+    /* Solution legend chips */
+    .curve-chip {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 5px 10px;
+      border: 1px solid var(--control-border);
+      border-radius: 10px;
+      background: var(--control-bg);
+      cursor: pointer;
+      font-size: 12px;
+      transition: all var(--transition);
+    }
+    .curve-chip:hover { border-color: var(--accent); }
+    .curve-chip.active { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-glow); }
+    .curve-chip input[type="radio"] { display: none; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+    .curve-coords { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--muted); }
+
+    /* ===== CANVAS CONTAINER ===== */
+    .canvas-wrap {
+      position: relative;
+      overflow: hidden;
+      animation: fadeIn 0.6s ease-out 0.2s both;
+    }
+    canvas {
+      display: block; width: 100%; height: auto;
+      touch-action: none;
+    }
+    .canvas-watermark {
+      position: absolute; bottom: 10px; right: 14px;
+      font-size: 11px; color: rgba(255,255,255,0.15);
+      pointer-events: none; font-weight: 500;
+    }
+    [data-theme="light"] .canvas-watermark { color: rgba(0,0,0,0.1); }
+
+    /* ===== STATUS BAR ===== */
+    .status-bar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 8px; padding: 8px 16px; margin-top: 12px;
+      animation: fadeIn 0.6s ease-out 0.25s both;
+    }
+    .status { font-size: 12px; color: var(--muted); }
+    .status.error { color: #fca5a5; }
+    .status code { font-family: 'JetBrains Mono', monospace; font-size: 11px; }
+
+    /* ===== TEMPLATES PANEL (presets) ===== */
+    .presets-toggle { position: relative; }
+    .presets-dropdown {
+      display: none;
+      position: absolute; top: calc(100% + 6px); left: 0; z-index: 100;
+      min-width: 380px; max-width: 420px; max-height: 70vh; overflow-y: auto;
+      background: var(--panel-solid);
+      border: 1px solid var(--glass-border);
+      border-radius: var(--radius);
+      box-shadow: 0 12px 40px rgba(0,0,0,0.5);
+      padding: 4px 0;
+      animation: fadeIn 0.15s ease-out;
+    }
+    .presets-dropdown.open { display: block; }
+    .preset-group-header {
+      font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: 1.5px;
+      color: var(--ink);
+      padding: 14px 14px 8px;
+      margin-top: 6px;
+      border-top: 2px solid var(--accent);
+      background: rgba(245, 158, 11, 0.12);
+    }
+    .preset-group-header:first-child { border-top: none; margin-top: 0; }
+    .preset-cat-header {
+      font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px;
+      color: var(--accent);
+      padding: 10px 14px 4px 22px;
+      margin-top: 2px;
+      border-top: 1px solid var(--control-border);
+      background: rgba(245, 158, 11, 0.04);
+    }
+    .preset-cat-header.first-in-group { border-top: none; margin-top: 0; }
+    .preset-item.in-group { padding-left: 22px; }
+    .preset-item {
+      display: block;
+      padding: 6px 14px;
+      cursor: pointer;
+      transition: background var(--transition);
+      border: none; background: none; width: 100%; text-align: left;
+      color: var(--ink);
+    }
+    .preset-item:hover { background: rgba(245, 158, 11, 0.10); }
+    .preset-name { font-size: 12px; font-weight: 600; color: var(--ink); }
+    .preset-eq {
+      font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--muted);
+      margin-top: 1px;
+    }
+    .preset-eq-katex {
+      margin-top: 3px;
+      font-size: 13px;
+      color: var(--ink);
+      opacity: 0.85;
+    }
+    .preset-eq-fallback {
+      font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--muted);
+    }
+
+    /* ===== AUTOCOMPLETE DROPDOWN (plain text style) ===== */
+    .ac-wrap {
+      position: relative;
+      flex: 1; min-width: 180px;
+    }
+    .ac-dropdown {
+      display: none;
+      position: absolute;
+      top: calc(100% + 6px); left: 0; right: 0; z-index: 200;
+      max-height: 280px; overflow-y: auto;
+      background: var(--panel-solid);
+      border: 1px solid var(--control-border);
+      border-radius: 8px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.35);
+      animation: fadeIn 0.1s ease-out;
+    }
+    .ac-dropdown.open { display: block; }
+    .ac-item {
+      display: block;
+      padding: 6px 12px;
+      border: none; background: none; width: 100%; text-align: left;
+      color: var(--ink); font-size: 13px;
+      font-family: 'JetBrains Mono', monospace;
+      cursor: pointer;
+    }
+    .ac-item:hover, .ac-item.selected {
+      background: rgba(245,158,11,0.12);
+    }
+    .ac-hint {
+      padding: 6px 12px;
+      font-size: 11px; font-style: italic;
+      color: var(--accent);
+      border-top: 1px solid var(--control-border);
+      background: rgba(245,158,11,0.05);
+    }
+
+    /* ===== COLLAPSIBLE MOBILE CONTROLS ===== */
+    .mobile-toggle {
+      display: none;
+      width: 100%; padding: 10px;
+      text-align: center; cursor: pointer;
+      font-size: 13px; font-weight: 600; color: var(--muted);
+      background: var(--glass);
+      border: 1px solid var(--glass-border);
+      border-radius: var(--radius);
+      margin-bottom: 8px;
+    }
+    .mobile-toggle svg { vertical-align: middle; margin-right: 6px; width: 16px; height: 16px; }
+
+    /* ===== SHARE TOAST ===== */
+    .toast {
+      position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(100px);
+      background: var(--panel-solid); color: var(--ink);
+      border: 1px solid var(--glass-border); border-radius: 12px;
+      padding: 12px 24px; font-size: 14px; font-weight: 500;
+      box-shadow: 0 8px 30px rgba(0,0,0,0.3);
+      z-index: 1000;
+      transition: transform 0.3s ease;
+      pointer-events: none;
+    }
+    .toast.show { transform: translateX(-50%) translateY(0); }
+
+    /* ===== TIP ===== */
+    .tip {
+      font-size: 12px; color: var(--muted); padding: 10px 16px; margin-top: 8px;
+      animation: fadeIn 0.6s ease-out 0.3s both;
+    }
+    .tip code {
+      font-family: 'JetBrains Mono', monospace;
+      background: var(--glass); padding: 1px 5px; border-radius: 4px; font-size: 11px;
+    }
+
+    /* ===== INTRO HIGHLIGHT ANIMATION ===== */
+    @keyframes glowBlink {
+      0%   { box-shadow: 0 0 0 2px #a78bfa inset, 0 0 0px #a78bfa; }
+      50%  { box-shadow: 0 0 0 2px #a78bfa inset, 0 0 18px #a78bfa; }
+      100% { box-shadow: 0 0 0 2px #a78bfa inset, 0 0 0px #a78bfa; }
+    }
+    .intro-blink {
+      animation: glowBlink 0.75s ease-in-out 2;
+      border-radius: 10px;
+    }
+    /* SVG arrows layer — floats above everything, no pointer events */
+    .intro-arrows {
+      position: fixed; inset: 0; z-index: 8000;
+      pointer-events: none;
+    }
+    .intro-arrows svg { width: 100%; height: 100%; }
+    .intro-arrow-path {
+      fill: none;
+      stroke: #a78bfa;
+      stroke-width: 2.5;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      stroke-dasharray: 1000;
+      stroke-dashoffset: 1000;
+    }
+    .intro-arrowhead {
+      fill: #a78bfa;
+    }
+    /* Fake cursor for drag demo */
+    .intro-cursor {
+      position: fixed; z-index: 8001;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.3s;
+    }
+    .intro-cursor.visible { opacity: 1; }
+    .intro-cursor svg { width: 24px; height: 24px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.4)); }
+
+    /* ===== ANIMATIONS ===== */
+    @keyframes fadeInDown {
+      from { opacity: 0; transform: translateY(-12px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+
+    /* ===== RESPONSIVE ===== */
+    @media (max-width: 768px) {
+      .app { padding: 8px; }
+      .hero { padding: 20px 8px 12px; }
+      .hero-title { font-size: 22px; }
+      .eq-bar { padding: 10px 12px; gap: 8px; }
+      .eq-input-wrap { min-width: 100%; }
+      .toolbar { padding: 8px 12px; }
+      .mobile-toggle { display: flex; align-items: center; justify-content: center; }
+      .mobile-hide { display: none !important; }
+      .mobile-hide.expanded { display: flex !important; }
+      .presets-dropdown { min-width: 280px; left: -60px; }
+      .tool-sep { display: none; }
+      .badges { gap: 5px; }
+      .badge { font-size: 10px; padding: 4px 8px; }
+      .status-bar { padding: 6px 12px; }
+    }
+    @media (max-width: 480px) {
+      .hero-title { font-size: 18px; }
+      .hero-sub { font-size: 12px; }
+      .btn { padding: 6px 10px; font-size: 12px; }
+      .curve-chip { padding: 4px 8px; font-size: 11px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="bg-gradient"></div>
+
+  <div class="app">
+    <!-- HERO -->
+    <header class="hero">
+      <h1 class="hero-title">ODE Direction Field Visualizer</h1>
+      <p class="hero-sub">
+        Interactive slope field visualization with Runge-Kutta integration.
+        Type any ODE, drag initial conditions, and watch solution curves unfold in real time.
+      </p>
+      <div style="display:flex;justify-content:flex-start;margin-bottom:6px;">
+        <button id="replayIntro" style="background:var(--control-bg);border:1.5px solid var(--control-border);color:var(--muted);font-size:12px;font-weight:500;padding:4px 12px;border-radius:10px;cursor:pointer;transition:box-shadow 0.6s, color 0.6s, border-color 0.6s, background 0.3s;">Replay intro</button>
+      </div>
+      <div class="badges">
+        <span class="badge">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+          RK4 Solver
+        </span>
+        <span class="badge">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          Real-Time
+        </span>
+        <span class="badge">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+          Responsive
+        </span>
+        <span class="badge">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+          LaTeX Input
+        </span>
+      </div>
+    </header>
+
+    <!-- EQUATION BAR -->
+    <div class="eq-bar glass">
+      <div class="eq-input-wrap">
+        <span id="mq" style="display:none"></span>
+        <div class="ac-wrap">
+          <textarea id="plain" class="plain" placeholder="Type any ODE: y' + tan(x)*y = x*sin(2*x), or sin(x)*cos(y)" spellcheck="false" autocomplete="off" rows="1"></textarea>
+          <div class="ac-dropdown" id="acDropdown">
+            <div id="acItems"></div>
+            <div class="ac-hint" id="acHint" style="display:none"></div>
+          </div>
+        </div>
+      </div>
+      <div class="eq-rendered" id="eqRendered"></div>
+    </div>
+
+    <!-- TOOLBAR -->
+    <div class="toolbar glass">
+      <!-- Presets -->
+      <div class="presets-toggle">
+        <button class="btn" id="presetsBtn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+          Presets
+        </button>
+        <div class="presets-dropdown" id="presetsDropdown"></div>
+      </div>
+
+      <div class="tool-sep"></div>
+
+      <!-- Arrow mode -->
+      <div class="tool-group">
+        <label for="arrowMode" style="font-size:13px;color:var(--muted);">Arrows</label>
+        <select id="arrowMode" class="select">
+          <option value="forward" selected>Forward</option>
+          <option value="backward">Backward</option>
+          <option value="both">Both</option>
+          <option value="none">None</option>
+        </select>
+      </div>
+
+      <div class="tool-sep"></div>
+
+      <!-- Solution curves -->
+      <div class="tool-group" style="flex-wrap:wrap;gap:6px;">
+        <label class="curve-chip active" data-idx="0">
+          <input type="radio" name="which" value="0" checked>
+          <span class="dot" style="background:var(--c1)"></span>
+          <span class="curve-coords" id="p1">(0, 1)</span>
+        </label>
+        <label class="curve-chip" data-idx="1">
+          <input type="radio" name="which" value="1">
+          <span class="dot" style="background:var(--c2)"></span>
+          <span class="curve-coords" id="p2">(0, 2)</span>
+        </label>
+        <label class="curve-chip" data-idx="2">
+          <input type="radio" name="which" value="2">
+          <span class="dot" style="background:var(--c3)"></span>
+          <span class="curve-coords" id="p3">(0, -1)</span>
+        </label>
+      </div>
+
+      <label class="btn" style="cursor:pointer;">
+        <input id="showSol" type="checkbox" checked style="margin:0"> Solutions
+      </label>
+
+      <div class="tool-sep"></div>
+
+      <!-- Actions -->
+      <button class="btn" id="resetPoints" title="Reset initial points">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+        Reset
+      </button>
+
+      <button class="btn" id="exportPng" title="Export as PNG">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        PNG
+      </button>
+
+      <button class="btn" id="shareBtn" title="Copy shareable link">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+        Share
+      </button>
+
+      <button class="btn" id="themeToggle" title="Toggle theme">
+        <svg id="themeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        <span id="themeLabel">Bright view</span>
+      </button>
+
+      <button class="btn" id="fullSolutionBtn" title="Buy the complete worked solution">
+        <!-- A card, not a tick: this button takes money. Drawn, not an emoji -
+             the coin emoji is missing on Windows 10 1909 and renders as a box. -->
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/><line x1="6" y1="15" x2="10" y2="15"/></svg>
+        Full solution &mdash; $2
+      </button>
+    </div>
+
+    <!-- MOBILE COLLAPSIBLE -->
+    <div class="mobile-toggle" id="mobileToggle">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+      <span id="mobileToggleText">Show Controls</span>
+    </div>
+
+    <!-- CANVAS -->
+    <div class="canvas-wrap glass">
+      <canvas id="canvas" width="980" height="640"></canvas>
+      <div class="canvas-watermark">ODE Direction Field</div>
+    </div>
+
+    <!-- STATUS BAR -->
+    <div class="status-bar glass">
+    <div class="status" id="status">Parsed: <code id="parsed">y' + tan(x)*y = x*sin(2*x)</code></div>
+      <div id="note" class="status" aria-live="polite"></div>
+    </div>
+
+    <!-- TIP -->
+    <div class="tip">
+      Functions: <code>sin</code> <code>cos</code> <code>tan</code> <code>exp</code>
+      <code>log</code> <code>sqrt</code> <code>^</code> |
+      LaTeX: <code>\sin</code> <code>\frac{a}{b}</code> <code>\sqrt{x}</code> |
+      Variables: <code>x</code>, <code>y</code>, <code>y'</code>
+    </div>
+  </div>
+  <div style="position:fixed;bottom:10px;left:10px;font-size:13px;color:var(--ink);opacity:0.7;pointer-events:none;z-index:1;">&copy; Developed by Shir Sivroni | All rights reserved</div>
+
+  <!-- INTRO FLOATING LABEL -->
+  <div id="introLabel" style="position:fixed;z-index:8002;pointer-events:none;font-size:clamp(36px,5vw,52px);font-weight:700;color:rgba(167,139,250,0.45);letter-spacing:1px;white-space:nowrap;opacity:0;transition:opacity 0.5s;font-family:'Inter',ui-sans-serif,system-ui,sans-serif;text-transform:uppercase;"></div>
+
+  <!-- INTRO ARROWS LAYER -->
+  <div class="intro-arrows" id="introArrows"><svg id="introSvg"></svg></div>
+  <div class="intro-cursor" id="introCursor">
+    <svg viewBox="0 0 24 24"><path d="M4 1 L4 17 L9 13 L14 21 L17 19 L12 11 L18 11 Z" fill="#a78bfa" stroke="#7c3aed" stroke-width="1"/></svg>
+  </div>
+
+  <!-- TOAST -->
+  <div class="toast" id="toast"></div>
+
+  <!-- PAID SOLUTION DIALOG
+       A direct child of <body> on purpose. It used to sit in the status bar,
+       whose .glass backdrop-filter makes that bar the containing block for
+       position:fixed - so the dialog was pinned inside it, off-screen below
+       the canvas, which is the very bug it was added to fix. Nothing between
+       here and <body> may carry a filter, transform or perspective. -->
+  <div id="solutionPanel"><div id="solutionBox"></div></div>
+
+  <!-- SCRIPTS -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/mathquill/0.10.1/mathquill.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js" defer></script>
+  <script>
+  (function(){
+    "use strict";
+
+    /* ===== CONSTANTS ===== */
+    const xmin=-5, xmax=5, ymin=-2*Math.PI, ymax=2*Math.PI;
+    const BASE_W=980, BASE_H=640;
+
+    /* ===== STATE ===== */
+    let x0s=[0,0,0], y0s=[1,2,-1];
+    let which=0;
+    let step=0.02;
+    let arrowMode='forward';
+    let nx=21, ny=25, L=16;
+    let showSol=true;
+    let latex = "y' + tan(x)*y = x*sin(2*x)";
+    let usingPlain = true;
+    let parseError = "";
+    let modeInfo = "implicit F(x,y,y')=0";
+    let compiledF = (x,y)=>Math.sin(y);
+    let canvasW = BASE_W, canvasH = BASE_H;
+
+    /* ===== DOM ===== */
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const arrowSel = document.getElementById('arrowMode');
+    const showSolInput = document.getElementById('showSol');
+    const resetPointsBtn = document.getElementById('resetPoints');
+    const exportPngBtn = document.getElementById('exportPng');
+    const shareBtnEl = document.getElementById('shareBtn');
+    const themeToggleBtn = document.getElementById('themeToggle');
+    const parsedEl = document.getElementById('parsed');
+    const statusEl = document.getElementById('status');
+    const p1=document.getElementById('p1'), p2=document.getElementById('p2'), p3=document.getElementById('p3');
+    const note = document.getElementById('note');
+    const mqSpan = document.getElementById('mq');
+    const plain = document.getElementById('plain');
+    const eqRendered = document.getElementById('eqRendered');
+    const toastEl = document.getElementById('toast');
+    const presetsBtn = document.getElementById('presetsBtn');
+    const presetsDropdown = document.getElementById('presetsDropdown');
+    const mobileToggle = document.getElementById('mobileToggle');
+    const mobileToggleText = document.getElementById('mobileToggleText');
+
+    /* ===== AUTOCOMPLETE LIBRARY (functions only — full ODEs are in PRESETS) ===== */
+    const AC_ENTRIES = [
+      // Functions (only function names — no full equations)
+      {trigger:'sin', insert:'sin()', cursorBack:1},
+      {trigger:'cos', insert:'cos()', cursorBack:1},
+      {trigger:'tan', insert:'tan()', cursorBack:1},
+      {trigger:'asin', insert:'asin()', cursorBack:1},
+      {trigger:'acos', insert:'acos()', cursorBack:1},
+      {trigger:'atan', insert:'atan()', cursorBack:1},
+      {trigger:'sinh', insert:'sinh()', cursorBack:1},
+      {trigger:'cosh', insert:'cosh()', cursorBack:1},
+      {trigger:'tanh', insert:'tanh()', cursorBack:1},
+      {trigger:'exp', insert:'exp()', cursorBack:1},
+      {trigger:'log', insert:'log()', cursorBack:1},
+      {trigger:'ln', insert:'log()', cursorBack:1},
+      {trigger:'sqrt', insert:'sqrt()', cursorBack:1},
+      {trigger:'abs', insert:'abs()', cursorBack:1},
+      {trigger:'pi', insert:'pi', cursorBack:0},
+    ];
+
+    function acFindMatches(query, limit){
+      limit = limit || 6;
+      if(!query) return [];
+      const q = query.toLowerCase();
+      const scored = [];
+      for(const e of AC_ENTRIES){
+        let score = 0;
+        if(e.trigger.toLowerCase() === q) score = 100;
+        else if(e.trigger.toLowerCase().startsWith(q)) score = 80;
+        else if(e.trigger.toLowerCase().indexOf(q) >= 0) score = 40;
+        if(score > 0) scored.push({score, entry: e});
+      }
+      scored.sort((a,b) => b.score - a.score);
+      return scored.slice(0, limit).map(s => s.entry);
+    }
+
+    function acGetHint(input){
+      const s = input.toLowerCase().trim();
+      if(s.indexOf('e^') >= 0) return 'Tip: try exp(·) for better parsing';
+      if(s.endsWith('=') && s.indexOf("y'") < 0) return "Tip: implicit form needs y' or dy/dx on the left";
+      if(/\bln\(/.test(s)) return 'Tip: ln() is supported as log()';
+      return null;
+    }
+
+    /* ===== AUTOCOMPLETE UI ===== */
+    const acDropdown = document.getElementById('acDropdown');
+    const acItems = document.getElementById('acItems');
+    const acHint = document.getElementById('acHint');
+    let acSelectedIndex = 0;
+    let acCurrentSuggestions = [];
+
+    function acGetCurrentToken(){
+      const text = plain.value;
+      const cursor = plain.selectionStart || 0;
+      const upToCursor = text.substring(0, cursor);
+      const m = upToCursor.match(/[a-zA-Z'\/_]+$/);
+      return m ? m[0] : '';
+    }
+
+    function acRenderItems(){
+      acItems.innerHTML = '';
+      acCurrentSuggestions.forEach((entry, i) => {
+        const btn = document.createElement('button');
+        btn.className = 'ac-item' + (i === acSelectedIndex ? ' selected' : '');
+        btn.textContent = entry.insert;
+        btn.addEventListener('mousedown', e => {
+          e.preventDefault();
+          acSelectEntry(entry);
+        });
+        acItems.appendChild(btn);
+      });
+    }
+
+    function acUpdate(){
+      const token = acGetCurrentToken();
+      const text = plain.value;
+      let suggestions = (token.length >= 2) ? acFindMatches(token, 6) : [];
+      acCurrentSuggestions = suggestions;
+      acSelectedIndex = 0;
+
+      const hint = acGetHint(text);
+      if(hint){
+        acHint.textContent = hint;
+        acHint.style.display = 'block';
+      } else {
+        acHint.style.display = 'none';
+      }
+
+      if(suggestions.length > 0 || hint){
+        acRenderItems();
+        acDropdown.classList.add('open');
+      } else {
+        acDropdown.classList.remove('open');
+      }
+    }
+
+    function acSelectEntry(entry){
+      // Function-only autocomplete: replace current token with insert text
+      const text = plain.value;
+      const cursor = plain.selectionStart || 0;
+      const token = acGetCurrentToken();
+      const beforeToken = text.substring(0, cursor - token.length);
+      const afterCursor = text.substring(cursor);
+      const newText = beforeToken + entry.insert + afterCursor;
+      const newCursor = (beforeToken + entry.insert).length - (entry.cursorBack || 0);
+      plain.value = newText;
+      plain.setSelectionRange(newCursor, newCursor);
+      latex = newText;
+      rebuildFunction();
+      renderKaTeX();
+      render();
+      autoGrowTextarea();
+      acDropdown.classList.remove('open');
+      plain.focus();
+    }
+
+    function autoGrowTextarea(){
+      // Auto-grow the textarea to fit its content
+      plain.style.height = 'auto';
+      plain.style.height = (plain.scrollHeight) + 'px';
+    }
+
+    /* ===== Inline templates menu state ===== */
+    let inlineMenuVisible = false;
+
+    function isCurrentEquationValid(){
+      return !parseError && plain.value.trim().length > 0;
+    }
+
+    function updateInputStateUI(){
+      // Show templates menu if input is focused AND (empty OR currently invalid)
+      // Hide and show rendered KaTeX if equation is valid
+      if (inlineMenuVisible) {
+        presetsDropdown.classList.add('open');
+        eqRendered.style.display = 'none';
+      } else {
+        presetsDropdown.classList.remove('open');
+        eqRendered.style.display = '';
+      }
+    }
+
+    function openInlineMenu(filter){
+      buildPresets(filter);
+      inlineMenuVisible = true;
+      updateInputStateUI();
+    }
+
+    function closeInlineMenu(){
+      inlineMenuVisible = false;
+      updateInputStateUI();
+    }
+
+    function initAutocomplete(){
+      // Auto-grow on input
+      plain.addEventListener('input', autoGrowTextarea);
+      // Initial size
+      autoGrowTextarea();
+      plain.addEventListener('input', acUpdate);
+      // Templates menu opens on focus
+      plain.addEventListener('focus', () => {
+        openInlineMenu(plain.value);
+        if(plain.value.length === 0) acUpdate();
+      });
+      // Filter the menu live as user types, and re-evaluate visibility
+      plain.addEventListener('input', () => {
+        if (inlineMenuVisible) buildPresets(plain.value);
+        // If equation is now valid AND non-empty, hide the menu so user sees the field
+        if (isCurrentEquationValid() && plain.value.length > 3) {
+          closeInlineMenu();
+        }
+      });
+      plain.addEventListener('blur', () => {
+        // Delay so click on item still registers
+        setTimeout(() => {
+          acDropdown.classList.remove('open');
+          closeInlineMenu();
+        }, 200);
+      });
+      plain.addEventListener('keydown', e => {
+        // Block Enter in textarea (we want it to select autocomplete or do nothing)
+        if(e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+        }
+        if(!acDropdown.classList.contains('open')) return;
+        if(e.key === 'ArrowDown'){
+          e.preventDefault();
+          if(acCurrentSuggestions.length > 0){
+            acSelectedIndex = (acSelectedIndex + 1) % acCurrentSuggestions.length;
+            acRenderItems();
+          }
+        } else if(e.key === 'ArrowUp'){
+          e.preventDefault();
+          if(acCurrentSuggestions.length > 0){
+            acSelectedIndex = (acSelectedIndex - 1 + acCurrentSuggestions.length) % acCurrentSuggestions.length;
+            acRenderItems();
+          }
+        } else if(e.key === 'Enter' || e.key === 'Tab'){
+          if(acCurrentSuggestions.length > 0){
+            e.preventDefault();
+            acSelectEntry(acCurrentSuggestions[acSelectedIndex]);
+          }
+        } else if(e.key === 'Escape'){
+          acDropdown.classList.remove('open');
+        }
+      });
+    }
+
+    /* ===== TEMPLATES (full ODEs in y'= form) ===== */
+    // Convert a plain ODE string to LaTeX. Handles common patterns.
+    function odeToLatex(eq) {
+      let s = eq;
+      // Functions
+      s = s.replace(/\bsin\b/g, '\\sin');
+      s = s.replace(/\bcos\b/g, '\\cos');
+      s = s.replace(/\btan\b/g, '\\tan');
+      s = s.replace(/\bsinh\b/g, '\\sinh');
+      s = s.replace(/\bcosh\b/g, '\\cosh');
+      s = s.replace(/\btanh\b/g, '\\tanh');
+      s = s.replace(/\basin\b/g, '\\arcsin');
+      s = s.replace(/\bacos\b/g, '\\arccos');
+      s = s.replace(/\batan\b/g, '\\arctan');
+      s = s.replace(/\bln\b/g, '\\ln');
+      s = s.replace(/\blog\b/g, '\\ln');
+      s = s.replace(/\bexp\(([^)]+)\)/g, 'e^{$1}');
+      s = s.replace(/\bsqrt\(([^)]+)\)/g, '\\sqrt{$1}');
+      s = s.replace(/\babs\(([^)]+)\)/g, '\\left|$1\\right|');
+      // Constants
+      s = s.replace(/\bpi\b/g, '\\pi');
+      // Multiplication: keep * for clarity but use \cdot, drop * adjacent to letters/parens
+      s = s.replace(/\*/g, ' \\cdot ');
+      // Powers: x^2 -> x^{2}, x^(2) -> x^{2}
+      s = s.replace(/\^([a-zA-Z0-9.]+)/g, '^{$1}');
+      s = s.replace(/\^\(([^)]+)\)/g, '^{$1}');
+      return s;
+    }
+
+    // Two-tier structure: each preset has a `group` (top-level heading) and a `cat` (subcategory).
+    const PRESETS = [
+      // ========== GROUP: EXPLICIT FORM ==========
+      // ----- Polynomials -----
+      { name: "Constant",            eq: "y' = 1",                          cat: "Polynomials",        group: "Explicit Form" },
+      { name: "Linear in x",         eq: "y' = x",                          cat: "Polynomials",        group: "Explicit Form" },
+      { name: "Linear in y",         eq: "y' = y",                          cat: "Polynomials",        group: "Explicit Form" },
+      { name: "Quadratic",           eq: "y' = x^2",                        cat: "Polynomials",        group: "Explicit Form" },
+      { name: "Cubic",               eq: "y' = x^3",                        cat: "Polynomials",        group: "Explicit Form" },
+      { name: "x squared minus y squared", eq: "y' = x^2 - y^2",            cat: "Polynomials",        group: "Explicit Form" },
+      { name: "x times y",           eq: "y' = x*y",                        cat: "Polynomials",        group: "Explicit Form" },
+      { name: "x plus y",            eq: "y' = x + y",                      cat: "Polynomials",        group: "Explicit Form" },
+      { name: "x minus y",           eq: "y' = x - y",                      cat: "Polynomials",        group: "Explicit Form" },
+
+      // ----- Exponential -----
+      { name: "Exponential growth",  eq: "y' = e^x",                        cat: "Exponential",        group: "Explicit Form" },
+      { name: "Exponential decay",   eq: "y' = e^(-x)",                     cat: "Exponential",        group: "Explicit Form" },
+      { name: "Gaussian",            eq: "y' = e^(-x^2)",                   cat: "Exponential",        group: "Explicit Form" },
+      { name: "Decay times sine",    eq: "y' = e^(-x)*sin(x)",              cat: "Exponential",        group: "Explicit Form" },
+      { name: "Gaussian times sin(y)", eq: "y' = e^(-x^2)*sin(y)",          cat: "Exponential",        group: "Explicit Form" },
+      { name: "k·y exponential",     eq: "y' = 0.5*y",                      cat: "Exponential",        group: "Explicit Form" },
+      { name: "Negative k·y decay",  eq: "y' = -0.5*y",                     cat: "Exponential",        group: "Explicit Form" },
+
+      // ----- Logarithmic / Rational -----
+      { name: "Natural log",         eq: "y' = log(x)",                     cat: "Log / Rational",     group: "Explicit Form" },
+      { name: "1/x",                 eq: "y' = 1/x",                        cat: "Log / Rational",     group: "Explicit Form" },
+      { name: "Arctangent derivative", eq: "y' = 1/(1 + x^2)",              cat: "Log / Rational",     group: "Explicit Form" },
+      { name: "y over x",            eq: "y' = y/x",                        cat: "Log / Rational",     group: "Explicit Form" },
+      { name: "x over y",            eq: "y' = x/y",                        cat: "Log / Rational",     group: "Explicit Form" },
+      { name: "Negative x over y (circles)", eq: "y' = -x/y",               cat: "Log / Rational",     group: "Explicit Form" },
+
+      // ----- Trigonometric -----
+      { name: "sin x",               eq: "y' = sin(x)",                     cat: "Trigonometric",      group: "Explicit Form" },
+      { name: "cos x",               eq: "y' = cos(x)",                     cat: "Trigonometric",      group: "Explicit Form" },
+      { name: "sin y",               eq: "y' = sin(y)",                     cat: "Trigonometric",      group: "Explicit Form" },
+      { name: "cos y",               eq: "y' = cos(y)",                     cat: "Trigonometric",      group: "Explicit Form" },
+      { name: "sin(x)·cos(y)",       eq: "y' = sin(x)*cos(y)",              cat: "Trigonometric",      group: "Explicit Form" },
+      { name: "sin(x) + cos(y)",     eq: "y' = sin(x) + cos(y)",            cat: "Trigonometric",      group: "Explicit Form" },
+      { name: "tan(x)·y",            eq: "y' = tan(x)*y",                   cat: "Trigonometric",      group: "Explicit Form" },
+      { name: "sin(x²)",             eq: "y' = sin(x^2)",                   cat: "Trigonometric",      group: "Explicit Form" },
+      { name: "Negative y (oscillator)", eq: "y' = -y",                     cat: "Trigonometric",      group: "Explicit Form" },
+
+      // ----- Roots -----
+      { name: "Square root of x",    eq: "y' = sqrt(x)",                    cat: "Roots",              group: "Explicit Form" },
+      { name: "Square root of y",    eq: "y' = sqrt(y)",                    cat: "Roots",              group: "Explicit Form" },
+      { name: "sqrt(1 + y²)",        eq: "y' = sqrt(1 + y^2)",              cat: "Roots",              group: "Explicit Form" },
+      { name: "sqrt(x² + y²)",       eq: "y' = sqrt(x^2 + y^2)",            cat: "Roots",              group: "Explicit Form" },
+
+      // ----- Classic 1st-Order ODEs -----
+      { name: "Logistic growth",     eq: "y' = y*(1-y)",                    cat: "Classic ODEs",       group: "Explicit Form" },
+      { name: "Logistic with carrying capacity", eq: "y' = 0.5*y*(1-y/4)",  cat: "Classic ODEs",       group: "Explicit Form" },
+      { name: "Bernoulli",           eq: "y' = y - y^2",                    cat: "Classic ODEs",       group: "Explicit Form" },
+      { name: "Riccati",             eq: "y' = x^2 + y^2",                  cat: "Classic ODEs",       group: "Explicit Form" },
+      { name: "Homogeneous (y/x)",   eq: "y' = y/x + 1",                    cat: "Classic ODEs",       group: "Explicit Form" },
+      { name: "Exact form example",  eq: "y' = -(2*x*y + 3) / (x^2 - 1)",   cat: "Classic ODEs",       group: "Explicit Form" },
+
+      // ----- Phase Plane / Equilibria -----
+      { name: "Saddle point",        eq: "y' = x - y",                      cat: "Phase Plane",        group: "Explicit Form" },
+      { name: "Spiral source",       eq: "y' = x + y",                      cat: "Phase Plane",        group: "Explicit Form" },
+      { name: "Stable node",         eq: "y' = -2*y + x",                   cat: "Phase Plane",        group: "Explicit Form" },
+      { name: "Center",              eq: "y' = -x/y",                       cat: "Phase Plane",        group: "Explicit Form" },
+      { name: "Pitchfork bifurcation", eq: "y' = y^3 - y",                  cat: "Phase Plane",        group: "Explicit Form" },
+      { name: "Transcritical bifurcation", eq: "y' = y*(1 - y/x)",          cat: "Phase Plane",        group: "Explicit Form" },
+
+      // ----- Nonlinear / Chaos-Adjacent -----
+      { name: "Van der Pol (1D slice)", eq: "y' = y - x^3/3 + x",           cat: "Nonlinear",          group: "Explicit Form" },
+      { name: "Duffing (driven)",    eq: "y' = y - y^3 + cos(x)",           cat: "Nonlinear",          group: "Explicit Form" },
+      { name: "Limit cycle",         eq: "y' = y - x*(x^2 + y^2 - 1)",      cat: "Nonlinear",          group: "Explicit Form" },
+      { name: "Mathieu-type",        eq: "y' = -(1 + cos(x))*y",            cat: "Nonlinear",          group: "Explicit Form" },
+      { name: "Abel equation",       eq: "y' = y^3 + x*y + sin(x)",         cat: "Nonlinear",          group: "Explicit Form" },
+      { name: "Blow-up",             eq: "y' = 1 + y^2",                    cat: "Nonlinear",          group: "Explicit Form" },
+
+      // ----- Engineering / Applied -----
+      { name: "Newton's cooling",    eq: "y' = -0.3*(y - 1)",               cat: "Engineering",        group: "Explicit Form" },
+      { name: "RC circuit (AC)",     eq: "y' = -y + sin(x)",                cat: "Engineering",        group: "Explicit Form" },
+      { name: "RL circuit",          eq: "y' = (10 - 3*y)/0.5",             cat: "Engineering",        group: "Explicit Form" },
+      { name: "Mixing tank",         eq: "y' = (2 - 0.5*y)/10",             cat: "Engineering",        group: "Explicit Form" },
+      { name: "Terminal velocity",   eq: "y' = 9.8 - 0.1*y^2",              cat: "Engineering",        group: "Explicit Form" },
+      { name: "Logistic w/ harvest", eq: "y' = y*(1-y) - 0.2",              cat: "Engineering",        group: "Explicit Form" },
+      { name: "Lotka-Volterra (slice)", eq: "y' = 2*y - 0.5*y*x",           cat: "Engineering",        group: "Explicit Form" },
+      { name: "SIR epidemic (I)",    eq: "y' = 0.3*(1 - y)*y - 0.1*y",      cat: "Engineering",        group: "Explicit Form" },
+      { name: "Chemical kinetics",   eq: "y' = 0.5*(1 - y)*(2 - y)",        cat: "Engineering",        group: "Explicit Form" },
+
+      // ----- Singular / Stiff -----
+      { name: "Singular at x=0",     eq: "y' = y/x + x",                    cat: "Singular / Stiff",   group: "Explicit Form" },
+      { name: "Stiff ODE",           eq: "y' = -1000*(y - sin(x))",         cat: "Singular / Stiff",   group: "Explicit Form" },
+
+      // ========== GROUP: IMPLICIT ==========
+      // F(x,y,y')=0 where y' cannot be algebraically isolated.
+      { name: "Quadratic in y'",        eq: "(y')^2 - 2*y' + y = 0",        cat: "Implicit",           group: "Implicit" },
+      { name: "Clairaut's equation",    eq: "x*y' - y + (y')^2 = 0",        cat: "Implicit",           group: "Implicit" },
+      { name: "sin of y' equals x",     eq: "sin(y') = x",                  cat: "Implicit",           group: "Implicit" },
+      { name: "y' plus sin(y')",        eq: "y' + sin(y') = x",             cat: "Implicit",           group: "Implicit" },
+      { name: "exp of y'",              eq: "e^(y') = x + y",               cat: "Implicit",           group: "Implicit" },
+      { name: "Cubic in y'",            eq: "(y')^3 - x*y' + y = 0",        cat: "Implicit",           group: "Implicit" },
+      { name: "Quadratic with x,y",     eq: "x*(y')^2 + y*y' - 1 = 0",      cat: "Implicit",           group: "Implicit" },
+    ];
+
+    function buildPresets(filter){
+      presetsDropdown.innerHTML = '';
+      const filterText = (filter || '').toLowerCase().trim();
+      // Two-tier grouping: group -> cat -> items
+      const groupMap = {}; // group -> { catName -> [items] }
+      const groupOrder = [];
+      const catOrderByGroup = {}; // group -> [catName, ...]
+      PRESETS.forEach(p => {
+        if (filterText) {
+          const haystack = (p.name + ' ' + p.eq + ' ' + p.cat + ' ' + (p.group || '')).toLowerCase();
+          if (!haystack.includes(filterText)) return;
+        }
+        const g = p.group || 'Other';
+        if (!groupMap[g]) { groupMap[g] = {}; catOrderByGroup[g] = []; groupOrder.push(g); }
+        if (!groupMap[g][p.cat]) { groupMap[g][p.cat] = []; catOrderByGroup[g].push(p.cat); }
+        groupMap[g][p.cat].push(p);
+      });
+      if (groupOrder.length === 0) {
+        const empty = document.createElement('div');
+        empty.style.cssText = 'padding: 16px; text-align: center; color: var(--muted); font-size: 13px;';
+        empty.textContent = 'No matching templates';
+        presetsDropdown.appendChild(empty);
+        return;
+      }
+      groupOrder.forEach(groupName => {
+        // Group (tier 1) header
+        const gh = document.createElement('div');
+        gh.className = 'preset-group-header';
+        gh.textContent = groupName;
+        presetsDropdown.appendChild(gh);
+        const cats = catOrderByGroup[groupName];
+        // If a group has exactly one subcategory with the same name as the group,
+        // suppress the redundant tier-2 header and do not indent items.
+        const suppressCatHeader = (cats.length === 1 && cats[0].toLowerCase() === groupName.toLowerCase());
+        cats.forEach((catName, catIdx) => {
+          if (!suppressCatHeader) {
+            // Category (tier 2) header
+            const header = document.createElement('div');
+            header.className = 'preset-cat-header' + (catIdx === 0 ? ' first-in-group' : '');
+            header.textContent = catName;
+            presetsDropdown.appendChild(header);
+          }
+          // Items in category — each rendered with KaTeX
+          groupMap[groupName][catName].forEach(p => {
+          const btn = document.createElement('button');
+          btn.className = 'preset-item' + (suppressCatHeader ? '' : ' in-group');
+          const nameDiv = document.createElement('div');
+          nameDiv.className = 'preset-name';
+          nameDiv.textContent = p.name;
+          const eqDiv = document.createElement('div');
+          eqDiv.className = 'preset-eq-katex';
+          // Try KaTeX render
+          if (window.katex) {
+            try {
+              katex.render(odeToLatex(p.eq), eqDiv, { throwOnError: false, displayMode: false });
+            } catch (e) {
+              eqDiv.textContent = p.eq;
+              eqDiv.classList.add('preset-eq-fallback');
+            }
+          } else {
+            eqDiv.textContent = p.eq;
+            eqDiv.classList.add('preset-eq-fallback');
+          }
+          btn.appendChild(nameDiv);
+          btn.appendChild(eqDiv);
+          btn.addEventListener('mousedown', (e) => {
+            e.preventDefault(); // Don't blur input
+            latex = p.eq;
+            plain.value = p.eq;
+            if(!usingPlain && mqField) mqField.latex(p.eq);
+            rebuildFunction();
+            renderKaTeX();
+            render();
+            autoGrowTextarea();
+            // Close menu after selection
+            presetsDropdown.classList.remove('open');
+            inlineMenuVisible = false;
+            updateInputStateUI();
+          });
+          presetsDropdown.appendChild(btn);
+          });
+        });
+      });
+    }
+    buildPresets();
+
+    presetsBtn.addEventListener('click', e => {
+      e.stopPropagation();
+      presetsDropdown.classList.toggle('open');
+    });
+    document.addEventListener('click', () => presetsDropdown.classList.remove('open'));
+    presetsDropdown.addEventListener('click', e => e.stopPropagation());
+
+    /* ===== RESPONSIVE CANVAS ===== */
+    function setupCanvas(){
+      const wrap = canvas.parentElement;
+      const w = wrap.clientWidth;
+      const ratio = BASE_H / BASE_W;
+      canvasW = Math.max(320, w);
+      canvasH = Math.round(canvasW * ratio);
+
+      const dpr = window.devicePixelRatio || 1;
+      canvas.style.width = canvasW + 'px';
+      canvas.style.height = canvasH + 'px';
+      canvas.width = canvasW * dpr;
+      canvas.height = canvasH * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      // Adjust field density for mobile
+      if(canvasW < 500) { nx = 13; ny = 17; L = 12; }
+      else if(canvasW < 768) { nx = 17; ny = 21; L = 14; }
+      else { nx = 21; ny = 25; L = 16; }
+    }
+
+    let resizeTimer;
+    window.addEventListener('resize', () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => { setupCanvas(); render(); }, 80);
+    });
+
+    /* ===== COORDINATE TRANSFORMS ===== */
+    const xToPx = x => (x - xmin) / (xmax - xmin) * canvasW;
+    const yToPx = y => canvasH - (y - ymin) / (ymax - ymin) * canvasH;
+    const pxToX = px => xmin + (px / canvasW) * (xmax - xmin);
+    const pxToY = py => ymin + (1 - py / canvasH) * (ymax - ymin);
+
+    /* ===== PARSE HELPERS ===== */
+    function latexToExpr(lx){
+      try{
+        let s = (lx||"").trim(); if(!s) return "";
+        s = s.replace(/\\left|\\right/g,"")
+             .replace(/\\cdot|\\times/g,"*")
+             .replace(/\\pi/g,"pi")
+             .replace(/\\sin/g,"sin").replace(/\\cos/g,"cos").replace(/\\tan/g,"tan")
+             .replace(/\\exp/g,"exp").replace(/\\ln/g,"log")
+             .replace(/\\sqrt\s*\{([^{}]+)\}/g,"sqrt($1)")
+             .replace(/\\frac\s*\{([^{}]+)\}\s*\{([^{}]+)\}/g,"($1)/($2)")
+             .replace(/\{/g,"(").replace(/\}/g,")")
+             .replace(/\s+|\\,/g,"");
+        s = s.replace(/\by\s*\(\s*x\s*\)/gi,'y').replace(/\by\s*\(\s*\)/gi,'y').replace(/\bx\s*\(\s*\)/gi,'x');
+        return s;
+      }catch(e){ return ""; }
+    }
+    const isImplicitString = s => /=/.test(s) || /y'/.test(s) || /dy\/dx/.test(s);
+
+    /* ===== COMPILERS ===== */
+    function addImplicitMultiplication(s){
+      // Insert * between digit and letter: 2x -> 2*x. Skip 'e' to preserve scientific notation.
+      return s.replace(/(\d)([a-zA-Z])/g, function(_, d, l) {
+        if (l === 'e' || l === 'E') return d + l;
+        return d + '*' + l;
+      });
+    }
+
+    /**
+     * Replace x^y with Math.pow(x,y) using brace counting to handle nested expressions
+     * and avoid the JS `**` precedence trap with unary minus (e^(-x^2)).
+     */
+    function caretToPow(s) {
+      // Iteratively find each ^ and wrap base/exponent
+      // Strategy: scan for ^, then find the operand to the left and to the right
+      let i = 0;
+      while ((i = s.indexOf('^', i)) !== -1) {
+        // Find left operand
+        let lEnd = i;
+        let lStart = lEnd;
+        if (s[lEnd - 1] === ')') {
+          // Match parenthesis backwards
+          let depth = 1;
+          lStart = lEnd - 2;
+          while (lStart >= 0 && depth > 0) {
+            if (s[lStart] === ')') depth++;
+            else if (s[lStart] === '(') depth--;
+            if (depth > 0) lStart--;
+          }
+        } else {
+          // Identifier or number (possibly with decimal point)
+          lStart = lEnd - 1;
+          while (lStart >= 0 && /[a-zA-Z0-9_.]/.test(s[lStart])) lStart--;
+          lStart++;
+        }
+        const left = s.substring(lStart, lEnd);
+
+        // Find right operand
+        let rStart = i + 1;
+        let rEnd = rStart;
+        // Allow leading unary minus or plus
+        if (s[rStart] === '-' || s[rStart] === '+') rEnd = rStart + 1;
+        if (s[rEnd] === '(') {
+          // Match parenthesis forwards
+          let depth = 1;
+          rEnd++;
+          while (rEnd < s.length && depth > 0) {
+            if (s[rEnd] === '(') depth++;
+            else if (s[rEnd] === ')') depth--;
+            rEnd++;
+          }
+        } else {
+          while (rEnd < s.length && /[a-zA-Z0-9_.]/.test(s[rEnd])) rEnd++;
+        }
+        const right = s.substring(i + 1, rEnd);
+
+        const replacement = 'Math.pow(' + left + ',' + right + ')';
+        s = s.substring(0, lStart) + replacement + s.substring(rEnd);
+        // Move past the replacement
+        i = lStart + replacement.length;
+      }
+      return s;
+    }
+
+    function compileExplicit(expr){
+      let processed = addImplicitMultiplication(String(expr));
+      const js = caretToPow(processed);
+      const raw = new Function('x','y','sin','cos','tan','exp','log','sqrt','pi','e','Math',
+        '"use strict"; const v=('+js+'); return Number.isFinite(v)?v:NaN;');
+      const f = (x,y) => raw(x,y,Math.sin,Math.cos,Math.tan,Math.exp,Math.log,Math.sqrt,Math.PI,Math.E,Math);
+      void f(0,0); return f;
+    }
+    function compileImplicit(exprRaw){
+      let s = String(exprRaw).replace(/\s+/g,'');
+      s = s.replace(/\by\s*\(\s*x\s*\)/gi,'y').replace(/\by\s*\(\s*\)/gi,'y').replace(/\bx\s*\(\s*\)/gi,'x');
+      s = s.replace(/dy\/dx/g,'m').replace(/y'/g,'m');
+      s = addImplicitMultiplication(s);
+      if(s.includes('=')){ const parts = s.split('='); s = '('+parts[0]+')-('+parts.slice(1).join('=')+')'; }
+      s = caretToPow(s);
+      const rawF = new Function('x','y','m','sin','cos','tan','exp','log','sqrt','pi','e','Math',
+        '"use strict"; const v=('+s+'); return Number.isFinite(v)?v:NaN;');
+      const F = (x,y,m) => rawF(x,y,m,Math.sin,Math.cos,Math.tan,Math.exp,Math.log,Math.sqrt,Math.PI,Math.E,Math);
+      const EPS=1e-6;
+      function slope(x,y){
+        const F0=F(x,y,0); if(!Number.isFinite(F0)) return NaN;
+        const d0=(F(x,y,EPS)-F(x,y,-EPS))/(2*EPS);
+        let m=(Number.isFinite(d0)&&Math.abs(d0)>1e-12)?-F0/d0:0;
+        for(let it=0;it<12;it++){
+          const f=F(x,y,m); if(!Number.isFinite(f)) return NaN;
+          if(Math.abs(f)<1e-10) break;
+          const df=(F(x,y,m+EPS)-F(x,y,m-EPS))/(2*EPS);
+          if(!Number.isFinite(df)||Math.abs(df)<1e-12) return NaN;
+          m-=f/df; if(!Number.isFinite(m)) return NaN;
+        }
+        return m;
+      }
+      void slope(0,0);
+      return slope;
+    }
+    function rebuildFunction(){
+      const exprRaw = latexToExpr(latex) || latex;
+      try{
+        if(!isImplicitString(exprRaw)){
+          compiledF = compileExplicit(exprRaw); modeInfo = "explicit f(x,y)"; parseError = "";
+        } else {
+          compiledF = compileImplicit(exprRaw); modeInfo = "implicit F(x,y,y')=0"; parseError = "";
+        }
+        statusEl.className = 'status';
+        parsedEl.textContent = exprRaw;
+      }catch(e){
+        parseError = e&&e.message ? e.message : 'Could not parse expression.';
+        statusEl.className = 'status error';
+        parsedEl.textContent = parseError;
+        compiledF = ()=>NaN;
+      }
+    }
+
+    /* ===== KaTeX RENDER ===== */
+    function renderKaTeX(){
+      if(!window.katex) return;
+      try {
+        let display = latex;
+        // Plain text: make it look nice in KaTeX
+        if(!display.includes('\\') && !display.includes('{')) {
+          display = display.replace(/\*/g, ' \\cdot ');
+          display = display.replace(/sqrt\(([^)]+)\)/g, '\\sqrt{$1}');
+          display = display.replace(/\bsin\b/g, '\\sin').replace(/\bcos\b/g, '\\cos').replace(/\btan\b/g, '\\tan');
+          display = display.replace(/\bexp\b/g, '\\exp').replace(/\blog\b/g, '\\ln');
+          display = display.replace(/\bpi\b/g, '\\pi');
+          display = display.replace(/\^(\w+)/g, '^{$1}');
+        }
+        if(!display.includes("y'") && !display.includes('=')) {
+          display = "y' = " + display;
+        }
+        katex.render(display, eqRendered, { throwOnError: false, displayMode: false });
+      } catch(e) {
+        eqRendered.textContent = '';
+      }
+    }
+
+    /* ===== RK4 & INTEGRATION ===== */
+    function rk4Step(f,x,y,h){
+      const k1=f(x,y), k2=f(x+h/2,y+(h/2)*k1), k3=f(x+h/2,y+(h/2)*k2), k4=f(x+h,y+h*k3);
+      return y + (h/6)*(k1+2*k2+2*k3+k4);
+    }
+    function integrateBoth(f,x0,y0,xMin,xMax,h){
+      const xs=[x0], ys=[y0];
+      let x=x0, y=y0;
+      for(let i=0;i<20000&&x<xMax-1e-12;i++){
+        const next=Math.min(x+h,xMax), hh=next-x;
+        y=rk4Step(f,x,y,hh); x=next; if(!Number.isFinite(y)) break;
+        xs.push(x); ys.push(y);
+      }
+      const xs2=[], ys2=[]; x=x0; y=y0;
+      for(let i=0;i<20000&&x>xMin+1e-12;i++){
+        const next=Math.max(x-h,xMin), hh=next-x;
+        y=rk4Step(f,x,y,hh); x=next; if(!Number.isFinite(y)) break;
+        xs2.push(x); ys2.push(y);
+      }
+      xs2.reverse(); ys2.reverse();
+      return {xs:xs2.concat(xs), ys:ys2.concat(ys)};
+    }
+    function findFiniteStart(x0,y0,f){
+      const tries=[0,1e-4,-1e-4,5e-4,-5e-4,1e-3,-1e-3,5e-3,-5e-3,1e-2,-1e-2,5e-2,-5e-2,0.1,-0.1];
+      for(const dx of tries){
+        const m=f(x0+dx,y0);
+        if(Number.isFinite(m)) return x0+dx;
+      }
+      return null;
+    }
+
+    /* ===== DRAWING ===== */
+    function cssVar(name) {
+      return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    }
+
+    function drawGrid(){
+      ctx.clearRect(0,0,canvasW,canvasH);
+      ctx.fillStyle = cssVar('--panel-solid');
+      ctx.fillRect(0,0,canvasW,canvasH);
+
+      // Grid lines
+      ctx.lineWidth = 0.5;
+      ctx.strokeStyle = cssVar('--grid');
+      ctx.beginPath();
+      for(let gx=Math.ceil(xmin); gx<=Math.floor(xmax); gx++){
+        const px=xToPx(gx); ctx.moveTo(px,0); ctx.lineTo(px,canvasH);
+      }
+      for(let gy=-6; gy<=6; gy++){
+        const py=yToPx(gy); ctx.moveTo(0,py); ctx.lineTo(canvasW,py);
+      }
+      ctx.stroke();
+
+      // Axes
+      ctx.strokeStyle = cssVar('--axis');
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(xToPx(0),0); ctx.lineTo(xToPx(0),canvasH);
+      ctx.moveTo(0,yToPx(0)); ctx.lineTo(canvasW,yToPx(0));
+      ctx.stroke();
+
+      // Labels
+      ctx.fillStyle = cssVar('--ink');
+      ctx.font = '13px ui-sans-serif, system-ui';
+      ctx.textAlign = 'center';
+      for(let gx=Math.ceil(xmin); gx<=Math.floor(xmax); gx++){
+        if(gx===0) continue;
+        ctx.fillText(String(gx), xToPx(gx), yToPx(0)+16);
+      }
+      ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+      for(let gy=-6; gy<=6; gy++){
+        if(gy===0 || Math.abs(gy)===6) continue;
+        ctx.fillText(String(gy), xToPx(0)-6, yToPx(gy));
+      }
+    }
+
+    function drawArrow(x0,y0,x1,y1,color,headLen,headAng,mode){
+      headLen = headLen || 6; headAng = headAng || 0.5; mode = mode || 'forward';
+      ctx.strokeStyle=color; ctx.lineWidth=1; ctx.beginPath(); ctx.moveTo(x0,y0); ctx.lineTo(x1,y1); ctx.stroke();
+      if(mode==='none') return;
+      const dx=x1-x0, dy=y1-y0, ang=Math.atan2(dy,dx);
+      const drawHeadAt=(x,y,a)=>{
+        const a1=a-headAng, a2=a+headAng;
+        ctx.beginPath();
+        ctx.moveTo(x,y); ctx.lineTo(x-headLen*Math.cos(a1), y-headLen*Math.sin(a1));
+        ctx.moveTo(x,y); ctx.lineTo(x-headLen*Math.cos(a2), y-headLen*Math.sin(a2));
+        ctx.stroke();
+      };
+      if(mode==='forward'||mode==='both') drawHeadAt(x1,y1,ang);
+      if(mode==='backward'||mode==='both') drawHeadAt(x0,y0,ang+Math.PI);
+    }
+
+    function drawSlopeField(){
+      const col = cssVar('--field');
+      const stepx=(xmax-xmin)/(nx-1), stepy=(ymax-ymin)/(ny-1), mCap=1e3;
+      for(let i=0;i<nx;i++) for(let j=0;j<ny;j++){
+        const x=xmin+i*stepx, y=ymin+j*stepy, m=compiledF(x,y);
+        if(!Number.isFinite(m)) continue;
+        const cx=xToPx(x), cy=yToPx(y);
+        if(Math.abs(m)>mCap){
+          const half=L/2; drawArrow(cx,cy-half,cx,cy+half,col,5,0.5,arrowMode); continue;
+        }
+        const vx=xToPx(x+1)-xToPx(x), vy=yToPx(y+m)-yToPx(y), len=Math.hypot(vx,vy);
+        if(!len) continue;
+        const ux=(vx/len)*(L/2), uy=(vy/len)*(L/2);
+        drawArrow(cx-ux,cy-uy,cx+ux,cy+uy,col,5,0.5,arrowMode);
+      }
+    }
+
+    function drawSolution(x0,y0,color){
+      const start = findFiniteStart(x0,y0,compiledF);
+      if(start===null) return;
+      const {xs,ys} = integrateBoth(compiledF,start,y0,xmin,xmax,step);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.5;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      for(let k=0;k<xs.length;k++){
+        const px=xToPx(xs[k]), py=yToPx(ys[k]);
+        k===0 ? ctx.moveTo(px,py) : ctx.lineTo(px,py);
+      }
+      ctx.stroke();
+    }
+
+    function drawHandle(x0,y0,color){
+      const r=7, px=xToPx(x0), py=yToPx(y0);
+      // Glow
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = color;
+      ctx.beginPath(); ctx.arc(px,py,r,0,Math.PI*2); ctx.fill();
+      ctx.shadowBlur = 0;
+      // Outline
+      ctx.strokeStyle = cssVar('--handle-outline');
+      ctx.lineWidth = 2; ctx.stroke();
+      // Inner dot
+      ctx.fillStyle = '#fff';
+      ctx.beginPath(); ctx.arc(px,py,2.5,0,Math.PI*2); ctx.fill();
+    }
+
+    /* ===== RENDER ===== */
+    function render(){
+      const fmt = (v) => {
+        const s = v.toFixed(2);
+        return s === '-0.00' ? '0.00' : s;
+      };
+      p1.textContent = '('+fmt(x0s[0])+', '+fmt(y0s[0])+')';
+      p2.textContent = '('+fmt(x0s[1])+', '+fmt(y0s[1])+')';
+      p3.textContent = '('+fmt(x0s[2])+', '+fmt(y0s[2])+')';
+
+      if(parseError){
+        statusEl.className='status error'; parsedEl.textContent=parseError;
+      } else {
+        statusEl.className='status';
+        parsedEl.textContent = (latexToExpr(latex)||latex) + ' [' + modeInfo + ']';
+      }
+
+      drawGrid();
+      drawSlopeField();
+      if(showSol){
+        const c1=cssVar('--c1'), c2=cssVar('--c2'), c3=cssVar('--c3');
+        drawSolution(x0s[0],y0s[0],c1);
+        drawSolution(x0s[1],y0s[1],c2);
+        drawSolution(x0s[2],y0s[2],c3);
+        drawHandle(x0s[0],y0s[0],c1);
+        drawHandle(x0s[1],y0s[1],c2);
+        drawHandle(x0s[2],y0s[2],c3);
+      }
+    }
+
+    /* ===== INTERACTIONS ===== */
+    let dragIdx = -1;
+
+    function getCanvasCoords(e){
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = canvasW / rect.width;
+      const scaleY = canvasH / rect.height;
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+      return {
+        px: (clientX - rect.left) * scaleX,
+        py: (clientY - rect.top) * scaleY
+      };
+    }
+
+    canvas.addEventListener('pointerdown', e => {
+      const {px, py} = getCanvasCoords(e);
+      const rPick = 16;
+      dragIdx = -1;
+      if(showSol) {
+        [[x0s[0],y0s[0]],[x0s[1],y0s[1]],[x0s[2],y0s[2]]].forEach((p,idx)=>{
+          if(Math.hypot(px-xToPx(p[0]), py-yToPx(p[1])) <= rPick) dragIdx=idx;
+        });
+      }
+      if(dragIdx >= 0) canvas.setPointerCapture(e.pointerId);
+    });
+
+    canvas.addEventListener('pointermove', e => {
+      if(dragIdx < 0) return;
+      const {px, py} = getCanvasCoords(e);
+      x0s[dragIdx] = Math.max(xmin, Math.min(xmax, pxToX(px)));
+      y0s[dragIdx] = Math.max(ymin, Math.min(ymax, pxToY(py)));
+      render();
+    });
+
+    canvas.addEventListener('pointerup', () => { dragIdx = -1; });
+
+    canvas.addEventListener('click', e => {
+      if(dragIdx !== -1) return;
+      const {px, py} = getCanvasCoords(e);
+      x0s[which] = Math.max(xmin, Math.min(xmax, pxToX(px)));
+      y0s[which] = Math.max(ymin, Math.min(ymax, pxToY(py)));
+      render();
+    });
+
+    /* ===== CURVE CHIP SELECTION ===== */
+    document.querySelectorAll('.curve-chip').forEach(chip => {
+      chip.addEventListener('click', () => {
+        document.querySelectorAll('.curve-chip').forEach(c => c.classList.remove('active'));
+        chip.classList.add('active');
+        which = +chip.dataset.idx;
+        chip.querySelector('input[type="radio"]').checked = true;
+      });
+    });
+
+    /* ===== UI BINDINGS ===== */
+    arrowSel.addEventListener('change', () => { arrowMode = arrowSel.value; render(); });
+    showSolInput.addEventListener('change', () => { showSol = showSolInput.checked; render(); });
+
+    resetPointsBtn.addEventListener('click', () => {
+      x0s=[0,0,0]; y0s=[1,2,-1]; render();
+    });
+
+    /* ===== EXPORT PNG ===== */
+    exportPngBtn.addEventListener('click', () => {
+      const link = document.createElement('a');
+      link.download = 'direction-field.png';
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+      showToast('PNG exported!');
+    });
+
+    /* ===== SHARE ===== */
+    shareBtnEl.addEventListener('click', () => {
+      const params = new URLSearchParams();
+      params.set('eq', latex);
+      params.set('x0', x0s.join(','));
+      params.set('y0', y0s.join(','));
+      params.set('arrows', arrowMode);
+      const url = location.origin + location.pathname + '?' + params.toString();
+      navigator.clipboard.writeText(url).then(() => {
+        showToast('Link copied to clipboard!');
+      }).catch(() => {
+        showToast('Could not copy link');
+      });
+    });
+
+    /* Load from URL params */
+    function loadFromURL(){
+      const params = new URLSearchParams(location.search);
+      // SECURITY: sanitize eq param before piping into new Function()
+      // Whitelist: alphanumeric, math operators, parens, dots, primes, equals, spaces, backslash for LaTeX
+      const SAFE_EQ = /^[a-zA-Z0-9\s\+\-\*\/\^%\(\)\[\]\.,'_|=\\{}]+$/;
+      const BLOCKED = /alert|document|window|eval|Function|script|fetch|import|require|constructor|prototype|globalThis|process|console/i;
+      if(params.has('eq')) {
+        const raw = params.get('eq');
+        if(raw.length <= 500 && SAFE_EQ.test(raw) && !BLOCKED.test(raw)) {
+          latex = raw;
+          plain.value = latex;
+        }
+        // silently ignore if rejected — no error shown to avoid leaking info
+      }
+      if(params.has('x0')) {
+        const xs = params.get('x0').split(',').map(Number);
+        if(xs.length === 3 && xs.every(Number.isFinite)) x0s = xs;
+      }
+      if(params.has('y0')) {
+        const ys = params.get('y0').split(',').map(Number);
+        if(ys.length === 3 && ys.every(Number.isFinite)) y0s = ys;
+      }
+      if(params.has('arrows')) {
+        const allowed = ['forward','backward','both','none'];
+        if(allowed.includes(params.get('arrows'))) arrowMode = params.get('arrows');
+      }
+    }
+
+    /* ===== PAID FULL SOLUTION =====
+       Checkout opens in a SECOND TAB and this page never navigates away. That is
+       deliberate: Gumroad's current editor has no "redirect after purchase"
+       option (only Move up / Move down / Delete on a content block), so there is
+       no return trip that could carry the equation back. Keeping this tab alive
+       keeps the equation in memory, and the buyer returns to it themselves.
+
+       What they bring back is the licence key Gumroad shows them - and mails
+       them - after paying. They paste it here, and the API spends it: Gumroad
+       increments the key's uses counter on verify, so a second paste is refused.
+       Nothing is stored on this side; the key is the whole receipt. */
+    const API_BASE = 'https://direction-field.vercel.app';
+    const solutionPanel = document.getElementById('solutionPanel');
+    const solutionBox = document.getElementById('solutionBox');
+    const fullSolutionBtn = document.getElementById('fullSolutionBtn');
+
+    function closeSolution() { solutionPanel.classList.remove('open'); }
+
+    // Clicking the dark backdrop closes; clicking inside the box must not.
+    solutionPanel.addEventListener('click', (e) => { if (e.target === solutionPanel) closeSolution(); });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && solutionPanel.classList.contains('open')) closeSolution();
+    });
+
+    // The equation field is not one fixed element: MathQuill would own #inputRaw,
+    // but it fails to load here and the page falls back to the #plain textarea.
+    // Look for whichever exists rather than assuming, and fall back to the parsed
+    // line so this can never throw on a null element.
+    function equationField() {
+      return document.getElementById('plain') || document.getElementById('inputRaw');
+    }
+    function readEquation() {
+      const el = equationField();
+      if (el && typeof el.value === 'string' && el.value.trim()) return el.value.trim();
+      const parsed = document.getElementById('parsed');
+      return parsed ? parsed.textContent.replace(/\s*\[implicit.*$/, '').trim() : '';
+    }
+
+    function showSolution(html, isError) {
+      solutionPanel.classList.add('open');
+      solutionBox.innerHTML =
+        '<button id="solutionClose" type="button" aria-label="Close">&times;</button>' +
+        (isError ? `<h3 class="sol-err">Something went wrong</h3>${html}`
+                 : `<h3>Full solution</h3>${html}`);
+      document.getElementById('solutionClose').addEventListener('click', closeSolution);
+      solutionBox.scrollTop = 0;
+    }
+
+    const escapeHtml = (s) => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+
+    // The equation as it was when checkout opened. Read once and held, so that
+    // editing the field while the Gumroad tab is open cannot silently change
+    // which equation the student paid to have solved.
+    let paidEquation = '';
+
+    function showRedeemForm() {
+      solutionPanel.classList.add('open');
+      solutionBox.innerHTML =
+        '<button id="solutionClose" type="button" aria-label="Close">&times;</button>' +
+        '<h3>Checkout opened in a new tab</h3>' +
+        // Said before they pay, not after: the key is shown once on Gumroad's
+        // page and mailed, and a student who closes that tab without copying it
+        // has to go hunting through email.
+        '<p><strong>After you pay, Gumroad gives you a licence key. Copy it and keep it</strong> ' +
+        '- you paste it here to get your solution. It is also emailed to you.</p>' +
+        '<p>Come back to this tab and paste it below.</p>' +
+        '<input id="licenceInput" type="text" spellcheck="false" autocomplete="off" ' +
+        'placeholder="XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX">' +
+        '<button class="btn" id="redeemBtn">Get my solution</button>' +
+        '<p id="redeemNote"></p>';
+      document.getElementById('solutionClose').addEventListener('click', closeSolution);
+
+      const input = document.getElementById('licenceInput');
+      const note = document.getElementById('redeemNote');
+      const redeem = document.getElementById('redeemBtn');
+      input.focus();
+
+      async function submit() {
+        const licenceKey = input.value.trim();
+        if (!licenceKey) { note.textContent = 'Paste the key first.'; return; }
+
+        redeem.disabled = true;
+        note.textContent = 'Checking your payment, then solving. This can take a minute.';
+        try {
+          const r = await fetch(`${API_BASE}/api/full-solution`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ licenceKey, equation: paidEquation || readEquation() }),
+          });
+          const data = await r.json();
+          if (!r.ok) throw new Error(data.error || 'Could not produce a solution');
+          showSolution(escapeHtml(data.solution), false);
+        } catch (e) {
+          // Leave the form up: a wrong key is worth retyping, and the key is
+          // only spent once the API accepts it.
+          redeem.disabled = false;
+          note.textContent = e.message;
+        }
+      }
+
+      redeem.addEventListener('click', submit);
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
+    }
+
+    fullSolutionBtn.addEventListener('click', async () => {
+      const equation = readEquation();
+      if (!equation) { showSolution('Type an equation first.', true); return; }
+
+      fullSolutionBtn.disabled = true;
+      showSolution('Opening checkout&hellip;', false);
+
+      try {
+        const r = await fetch(`${API_BASE}/api/create-checkout`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ equation }),
+        });
+        const data = await r.json();
+        if (!r.ok || !data.url) throw new Error(data.error || 'Could not start checkout');
+        paidEquation = equation;
+        // A new tab, not a navigation: this page has to survive to hold the
+        // equation and to take the licence key when they come back.
+        window.open(data.url, '_blank', 'noopener');
+        showRedeemForm();
+      } catch (e) {
+        showSolution(escapeHtml(e.message), true);
+      } finally {
+        fullSolutionBtn.disabled = false;
+      }
+    });
+
+    /* ===== THEME ===== */
+    themeToggleBtn.addEventListener('click', () => {
+      const current = document.documentElement.getAttribute('data-theme');
+      const next = current === 'light' ? null : 'light';
+      if(next) document.documentElement.setAttribute('data-theme', next);
+      else document.documentElement.removeAttribute('data-theme');
+      const icon = document.getElementById('themeIcon');
+      // The label names where the button takes you, not where you are - same wording
+      // as the BRIGHT VIEW / DARK VIEW pill in Res-Quill.
+      const label = document.getElementById('themeLabel');
+      if(label) label.textContent = next === 'light' ? 'Dark view' : 'Bright view';
+      if(next === 'light') {
+        icon.innerHTML = '<circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>';
+      } else {
+        icon.innerHTML = '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>';
+      }
+      render();
+    });
+
+    /* ===== MOBILE TOGGLE ===== */
+    let mobileExpanded = false;
+    mobileToggle.addEventListener('click', () => {
+      mobileExpanded = !mobileExpanded;
+      document.querySelectorAll('.mobile-hide').forEach(el => {
+        el.classList.toggle('expanded', mobileExpanded);
+      });
+      mobileToggleText.textContent = mobileExpanded ? 'Hide Controls' : 'Show Controls';
+    });
+
+    /* ===== TOAST ===== */
+    let toastTimer;
+    function showToast(msg){
+      toastEl.textContent = msg;
+      toastEl.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2500);
+    }
+
+    /* ===== EDITOR INIT ===== */
+    let mqField = null;
+    function initEditor(){
+      plain.value = latex;
+
+      if(window.MathQuill){
+        try{
+          const MQ = window.MathQuill.getInterface(2);
+          mqField = MQ.MathField(mqSpan, {
+            spaceBehavesLikeTab: true,
+            handlers: {
+              edit: () => {
+                latex = mqField.latex();
+                rebuildFunction();
+                renderKaTeX();
+                render();
+              }
+            }
+          });
+          mqField.latex(latex);
+          usingPlain = false;
+          plain.style.display = 'none';
+          note.textContent = '';
+          rebuildFunction();
+          renderKaTeX();
+          render();
+          return;
+        } catch(err){}
+      }
+
+      usingPlain = true;
+      mqSpan.style.display = 'none';
+      plain.style.display = 'inline-block';
+      plain.addEventListener('input', () => {
+        latex = plain.value;
+        rebuildFunction();
+        renderKaTeX();
+        render();
+      });
+      note.textContent = 'MathQuill unavailable. Using plain text input.';
+      rebuildFunction();
+      renderKaTeX();
+      render();
+    }
+
+    /* ===== INTRO ANIMATION (no overlay, no text, just visual hints) ===== */
+    const introSvg = document.getElementById('introSvg');
+    const introCursor = document.getElementById('introCursor');
+    const introArrowsEl = document.getElementById('introArrows');
+    let introRunning = false;
+    let introAbort = false;
+
+    function introDelay(ms){
+      return new Promise(function(ok){
+        var t = setTimeout(ok, ms);
+        // Check abort in a polling fashion
+        var c = setInterval(function(){
+          if(introAbort){ clearTimeout(t); clearInterval(c); ok(); }
+        }, 100);
+      });
+    }
+
+    function introGetCenter(el){
+      var r = el.getBoundingClientRect();
+      return { x: r.left + r.width/2, y: r.top + r.height/2, r: r };
+    }
+
+    // Draw an SVG curved arrow from (x1,y1) to (x2,y2) with a bend
+    function introDrawArrow(x1, y1, x2, y2, duration){
+      if(introAbort) return Promise.resolve();
+      var mx = (x1+x2)/2, my = (y1+y2)/2;
+      // Perpendicular offset for curve
+      var dx = x2-x1, dy = y2-y1;
+      var len = Math.sqrt(dx*dx+dy*dy);
+      var nx = -dy/len * 30, ny = dx/len * 30;
+      var cx = mx+nx, cy = my+ny;
+
+      // Arrowhead at tip
+      var angle = Math.atan2(y2-cy, x2-cx);
+      var hs = 10;
+      var a1x = x2 - hs*Math.cos(angle-0.4), a1y = y2 - hs*Math.sin(angle-0.4);
+      var a2x = x2 - hs*Math.cos(angle+0.4), a2y = y2 - hs*Math.sin(angle+0.4);
+
+      var path = document.createElementNS('http://www.w3.org/2000/svg','path');
+      path.setAttribute('d','M'+x1+','+y1+' Q'+cx+','+cy+' '+x2+','+y2);
+      path.setAttribute('class','intro-arrow-path');
+      introSvg.appendChild(path);
+
+      var head = document.createElementNS('http://www.w3.org/2000/svg','polygon');
+      head.setAttribute('points', x2+','+y2+' '+a1x+','+a1y+' '+a2x+','+a2y);
+      head.setAttribute('class','intro-arrowhead');
+      head.style.opacity = '0';
+      introSvg.appendChild(head);
+
+      // Animate stroke
+      var pathLen = path.getTotalLength();
+      path.style.strokeDasharray = pathLen;
+      path.style.strokeDashoffset = pathLen;
+
+      return new Promise(function(resolve){
+        var start = null;
+        function tick(ts){
+          if(introAbort){ resolve(); return; }
+          if(!start) start = ts;
+          var t = Math.min((ts - start) / duration, 1);
+          path.style.strokeDashoffset = pathLen * (1 - t);
+          if(t > 0.8) head.style.opacity = String((t-0.8)/0.2);
+          if(t < 1) requestAnimationFrame(tick);
+          else resolve();
+        }
+        requestAnimationFrame(tick);
+      });
+    }
+
+    function introClearArrows(){
+      while(introSvg.firstChild) introSvg.removeChild(introSvg.firstChild);
+    }
+
+    function introBlink(selector, count){
+      var el = document.querySelector(selector);
+      if(!el || introAbort) return;
+      el.classList.remove('intro-blink');
+      void el.offsetWidth; // reflow
+      el.style.animationIterationCount = count || 2;
+      el.classList.add('intro-blink');
+      el.addEventListener('animationend', function once(){
+        el.classList.remove('intro-blink');
+        el.removeEventListener('animationend', once);
+      });
+    }
+
+    // Arrow from offset above/below an element to its center
+    function introArrowTo(el, fromSide, offset){
+      if(introAbort) return Promise.resolve();
+      var c = introGetCenter(el);
+      var fx, fy;
+      offset = offset || 50;
+      if(fromSide === 'top')    { fx = c.x; fy = c.r.top - offset; }
+      else if(fromSide === 'bottom'){ fx = c.x; fy = c.r.bottom + offset; }
+      else if(fromSide === 'left')  { fx = c.r.left - offset; fy = c.y; }
+      else                          { fx = c.r.right + offset; fy = c.y; }
+      return introDrawArrow(fx, fy, c.x, c.y, 400);
+    }
+
+    // Animate moving a dot on canvas
+    function introAnimateDot(dotIdx, toMathX, toMathY, frames){
+      if(introAbort) return Promise.resolve();
+      var savedX = x0s[dotIdx], savedY = y0s[dotIdx];
+      var frame = 0;
+      frames = frames || 40;
+      return new Promise(function(resolve){
+        function tick(){
+          if(introAbort){ x0s[dotIdx]=savedX; y0s[dotIdx]=savedY; render(); resolve(); return; }
+          frame++;
+          var t = frame/frames;
+          // Ease in-out
+          var e = t<0.5 ? 2*t*t : -1+(4-2*t)*t;
+          x0s[dotIdx] = savedX + (toMathX - savedX) * e;
+          y0s[dotIdx] = savedY + (toMathY - savedY) * e;
+          render();
+          if(frame < frames) requestAnimationFrame(tick);
+          else resolve();
+        }
+        requestAnimationFrame(tick);
+      });
+    }
+
+    var introLabelEl = document.getElementById('introLabel');
+    function introShowLabel(text, x, y){
+      introLabelEl.textContent = text;
+      introLabelEl.style.left = x + 'px';
+      introLabelEl.style.top = y + 'px';
+      introLabelEl.style.transform = 'translate(0, -100%)';
+      introLabelEl.style.opacity = '1';
+    }
+    function introHideLabel(){
+      introLabelEl.style.opacity = '0';
+    }
+
+    function introShowCursor(x, y){
+      introCursor.style.left = x + 'px';
+      introCursor.style.top = y + 'px';
+      introCursor.classList.add('visible');
+    }
+    function introHideCursor(){ introCursor.classList.remove('visible'); }
+    function introMoveCursor(x, y, dur){
+      if(introAbort) return Promise.resolve();
+      return new Promise(function(resolve){
+        introCursor.style.transition = 'left '+dur+'ms cubic-bezier(0.4,0,0.2,1), top '+dur+'ms cubic-bezier(0.4,0,0.2,1)';
+        introCursor.style.left = x + 'px';
+        introCursor.style.top = y + 'px';
+        setTimeout(resolve, dur);
+      });
+    }
+
+    function getHandleScreenPos(idx){
+      var rect = canvas.getBoundingClientRect();
+      var sx = rect.width / canvasW;
+      var sy = rect.height / canvasH;
+      return {
+        x: rect.left + xToPx(x0s[idx]) * sx,
+        y: rect.top + yToPx(y0s[idx]) * sy
+      };
+    }
+
+    async function runIntro(){
+      if(introRunning) return;
+      introRunning = true;
+      introAbort = false;
+      introClearArrows();
+      introHideCursor();
+
+      // Phase 1: Blink equation input + arrow
+      await introDelay(600);
+      if(introAbort){ introCleanup(); return; }
+      var eqWrap = document.querySelector('.eq-input-wrap');
+      introBlink('.eq-input-wrap', 3);
+      await introArrowTo(eqWrap, 'top', 45);
+      await introDelay(1000);
+
+      // Phase 2: Blink presets
+      if(introAbort){ introCleanup(); return; }
+      introClearArrows();
+      introBlink('#presetsBtn', 3);
+      await introArrowTo(document.getElementById('presetsBtn'), 'top', 40);
+      await introDelay(800);
+
+      // Phase 3: Blink arrow mode selector
+      if(introAbort){ introCleanup(); return; }
+      introClearArrows();
+      introBlink('#arrowMode', 2);
+      await introArrowTo(document.getElementById('arrowMode'), 'top', 40);
+      await introDelay(600);
+
+      // Phase 4: Blink curve chips
+      if(introAbort){ introCleanup(); return; }
+      introClearArrows();
+      introBlink('.curve-chip[data-idx="0"]', 2);
+      introBlink('.curve-chip[data-idx="1"]', 2);
+      introBlink('.curve-chip[data-idx="2"]', 2);
+      await introDelay(1200);
+
+      // Phase 5: Arrow to blue dot, then drag demo
+      if(introAbort){ introCleanup(); return; }
+      introClearArrows();
+      var bp = getHandleScreenPos(0);
+      await introDrawArrow(bp.x - 60, bp.y - 60, bp.x, bp.y, 400);
+      await introDelay(300);
+
+      // Show cursor, move to blue dot
+      introShowCursor(bp.x + 50, bp.y + 50);
+      await introDelay(200);
+      await introMoveCursor(bp.x, bp.y, 500);
+      await introDelay(200);
+
+      // Drag blue dot around
+      if(introAbort){ introCleanup(); return; }
+      introClearArrows();
+      var savedX0 = x0s[0], savedY0 = y0s[0];
+      // Move to (2, 3)
+      await introAnimateDotWithCursor(0, 2, 3, 40);
+      await introDelay(300);
+      // Move to (-2, -2)
+      if(introAbort){ introCleanup(); return; }
+      await introAnimateDotWithCursor(0, -2, -2, 50);
+      await introDelay(300);
+      // Return to original
+      if(introAbort){ introCleanup(); return; }
+      await introAnimateDotWithCursor(0, savedX0, savedY0, 40);
+      await introDelay(200);
+      introHideCursor();
+
+      // Phase 6: Arrow to green dot, quick drag
+      if(introAbort){ introCleanup(); return; }
+      // Highlight green chip (not blue)
+      var greenChip = document.querySelector('.curve-chip[data-idx="1"]');
+      var blueChip = document.querySelector('.curve-chip[data-idx="0"]');
+      blueChip.classList.remove('active');
+      greenChip.classList.add('active');
+      introBlink('.curve-chip[data-idx="1"]', 2);
+      var gp = getHandleScreenPos(1);
+      await introDrawArrow(gp.x + 60, gp.y - 50, gp.x, gp.y, 350);
+      await introDelay(200);
+      introShowCursor(gp.x + 40, gp.y + 40);
+      await introMoveCursor(gp.x, gp.y, 400);
+      var savedX1 = x0s[1], savedY1 = y0s[1];
+      await introAnimateDotWithCursor(1, -1, 4, 35);
+      await introDelay(200);
+      if(introAbort){ introCleanup(); return; }
+      await introAnimateDotWithCursor(1, savedX1, savedY1, 35);
+      introHideCursor();
+      introClearArrows();
+      // Restore blue chip as active
+      greenChip.classList.remove('active');
+      blueChip.classList.add('active');
+
+      // Phase 7: Quick blink on action buttons
+      await introDelay(300);
+      if(introAbort){ introCleanup(); return; }
+      introBlink('#exportPng', 2);
+      introBlink('#shareBtn', 2);
+      introBlink('#themeToggle', 2);
+      await introDelay(1500);
+
+      // Phase 7.5: Show the templates menu briefly so users see it exists
+      if(introAbort){ introCleanup(); return; }
+      introBlink('#presetsBtn', 2);
+      openInlineMenu('');
+      await introDelay(2000);
+      closeInlineMenu();
+      await introDelay(300);
+
+      // Phase 8: Demo switching equations via presets
+      if(introAbort){ introCleanup(); return; }
+      introClearArrows();
+      var savedLatex = latex;
+      var savedPlainVal = plain.value;
+
+      // Arrow to presets button, blink, cursor clicks it
+      var pb = document.getElementById('presetsBtn');
+      introBlink('#presetsBtn', 2);
+      var pbc = introGetCenter(pb);
+      introShowCursor(pbc.x + 50, pbc.y - 40);
+      await introDelay(200);
+      await introMoveCursor(pbc.x, pbc.y, 400);
+      await introDelay(300);
+
+      // Cycle through 3 preset equations
+      var demoPres = [
+        { eq: "sin(y') = x",           name: "sin of y' equals x" },
+        { eq: "x*y' - y + (y')^2 = 0", name: "Clairaut's equation" }
+      ];
+
+      for(var pi = 0; pi < demoPres.length; pi++){
+        if(introAbort) break;
+        // Type equation into input
+        await introTypeEquation(demoPres[pi].eq, 40);
+        await introDelay(1200);
+      }
+
+      // Restore original equation
+      if(!introAbort){
+        await introTypeEquation(savedLatex, 30);
+        await introDelay(400);
+      }
+      introHideCursor();
+      introClearArrows();
+
+      // Phase 9: Show user they can TYPE any equation directly
+      if(introAbort){ introCleanup(); return; }
+      // Arrow to the equation input + blink it
+      introBlink('.eq-input-wrap', 3);
+      await introArrowTo(document.querySelector('.eq-input-wrap'), 'top', 45);
+      await introDelay(400);
+
+      // Move cursor into the input field
+      var eqCenter = introGetCenter(document.querySelector('.eq-input-wrap'));
+      introShowCursor(eqCenter.x + 60, eqCenter.y - 40);
+      await introDelay(200);
+      await introMoveCursor(eqCenter.x, eqCenter.y, 400);
+      await introDelay(300);
+
+      // Show "type your own" label above the input
+      if(introAbort){ introCleanup(); return; }
+      introClearArrows();
+      var eqRect = document.querySelector('.eq-input-wrap').getBoundingClientRect();
+      var badgesRect = document.querySelector('.badges').getBoundingClientRect();
+      introShowLabel('type your own', badgesRect.left, eqRect.top - 28);
+      await introTypeEquation("(y')^2 - 2*y' + y = 0", 60);
+      await introDelay(1200);
+
+      // Type another one
+      if(introAbort){ introCleanup(); return; }
+      await introTypeEquation('y*(1-y)', 50);
+      await introDelay(1200);
+
+      // Restore original
+      if(introAbort){ introCleanup(); return; }
+      introHideLabel();
+      await introTypeEquation(savedLatex, 30);
+      await introDelay(300);
+      introHideCursor();
+      introClearArrows();
+
+      introCleanup();
+    }
+
+    // Animate typing an equation character by character
+    function introTypeEquation(eq, charDelay){
+      if(introAbort) return Promise.resolve();
+      charDelay = charDelay || 40;
+      return new Promise(function(resolve){
+        // Clear current
+        plain.value = '';
+        latex = '';
+        rebuildFunction();
+        renderKaTeX();
+        render();
+
+        var i = 0;
+        function typeNext(){
+          if(introAbort || i >= eq.length){
+            plain.value = eq;
+            latex = eq;
+            rebuildFunction();
+            renderKaTeX();
+            render();
+            resolve();
+            return;
+          }
+          i++;
+          plain.value = eq.substring(0, i);
+          latex = plain.value;
+          rebuildFunction();
+          renderKaTeX();
+          render();
+          setTimeout(typeNext, charDelay);
+        }
+        typeNext();
+      });
+    }
+
+    // Move dot AND cursor together
+    async function introAnimateDotWithCursor(dotIdx, toMathX, toMathY, frames){
+      if(introAbort) return;
+      var savedX = x0s[dotIdx], savedY = y0s[dotIdx];
+      var frame = 0;
+      frames = frames || 40;
+      await new Promise(function(resolve){
+        function tick(){
+          if(introAbort){ x0s[dotIdx]=savedX; y0s[dotIdx]=savedY; render(); resolve(); return; }
+          frame++;
+          var t = frame/frames;
+          var e = t<0.5 ? 2*t*t : -1+(4-2*t)*t;
+          x0s[dotIdx] = savedX + (toMathX - savedX) * e;
+          y0s[dotIdx] = savedY + (toMathY - savedY) * e;
+          render();
+          // Move cursor to track handle
+          var hp = getHandleScreenPos(dotIdx);
+          introCursor.style.transition = 'none';
+          introCursor.style.left = hp.x + 'px';
+          introCursor.style.top = hp.y + 'px';
+          if(frame < frames) requestAnimationFrame(tick);
+          else resolve();
+        }
+        requestAnimationFrame(tick);
+      });
+    }
+
+    function introCleanup(){
+      introRunning = false;
+      introClearArrows();
+      introHideCursor();
+      introHideLabel();
+      // Highlight replay button + Presets button with the same purple blink
+      // so users know to click Presets and see the templates menu
+      introBlink('#replayIntro', 4);
+      introBlink('#presetsBtn', 5);
+    }
+
+    // Replay button
+    document.getElementById('replayIntro').addEventListener('click', function(){
+      if(!introRunning){ introAbort = false; runIntro(); }
+    });
+
+    // Abort on any user interaction
+    function introAbortOnInteraction(){
+      if(introRunning){ introAbort = true; }
+    }
+    canvas.addEventListener('pointerdown', introAbortOnInteraction);
+    plain.addEventListener('focus', introAbortOnInteraction);
+    document.querySelectorAll('.btn, .select, .curve-chip').forEach(function(el){
+      el.addEventListener('click', introAbortOnInteraction);
+    });
+
+    /* ===== BOOT ===== */
+    function boot(){
+      loadFromURL();
+      setupCanvas();
+      rebuildFunction();
+      initEditor();
+      initAutocomplete();
+      // Retry KaTeX render once loaded
+      if(!window.katex) {
+        const check = setInterval(() => {
+          if(window.katex) { renderKaTeX(); clearInterval(check); }
+        }, 200);
+        setTimeout(() => clearInterval(check), 5000);
+      }
+      // Always run intro on page load
+      setTimeout(runIntro, 1000);
+    }
+
+    if(document.readyState === 'complete') boot();
+    else window.addEventListener('load', boot);
+  })();
+  </script>
+
+<!-- page-load counter; GitHub publishes no analytics for Pages. Source: PRIMING_TOOLBOX/TOOLS/build_beacon.py -->
+<script src="https://shir-openu.github.io/beacon.js" defer></script>
+</body>
+</html>

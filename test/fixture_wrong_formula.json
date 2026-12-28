@@ -1,0 +1,39 @@
+{
+ "status": "done",
+ "solution": {
+  "equation_latex": "y' = y + x",
+  "understood": "",
+  "classification": "A first-order linear equation.",
+  "method": "Integrating factor.",
+  "steps": [
+   {
+    "text": "THIS FIXTURE IS WRONG ON PURPOSE: the constant term has the wrong sign.",
+    "math": "y = Ce^{x} - x + 1"
+   }
+  ],
+  "has_closed_form": true,
+  "final_answer": {
+   "latex": "y = Ce^{x} - x + 1",
+   "remark": ""
+  },
+  "general_solution": {
+   "C_of_x_and_y": "(y + x - 1)*exp(-x)",
+   "y_of_x_and_C": "C*exp(x) - x + 1"
+  },
+  "check_substitution": [],
+  "check_numeric": [],
+  "domain": "The whole plane.",
+  "irreversible_steps": "None.",
+  "existence_uniqueness": "Everywhere.",
+  "singular_solutions": [],
+  "notes": ""
+ },
+ "usage": {
+  "input_tokens": 0,
+  "cached_tokens": 0,
+  "output_tokens": 0,
+  "reasoning_tokens": 0
+ },
+ "model": "TEST FIXTURE (written by hand)",
+ "effort": "none"
+}

@@ -1,0 +1,535 @@
+/* solution-check.js - checks a closed-form solution against the differential equation itself.
+
+   Why this exists (2026-12-28): a full solution has to be checked by at least two methods, and
+   the strongest one is a real numeric one - solve the equation another way, by Runge-Kutta as
+   the direction field already does, and see whether the analytic solution agrees. It runs here, on the student's device, from the equation alone: it costs
+   no tokens and it does not depend on the model that wrote the solution.
+
+   What is checked, for y' = f(x,y) and a general solution given as
+     C_of_x_and_y   an expression of x and y that is constant along every solution curve
+     y_of_x_and_C   the same solution solved for y (optional)
+   1. SLOPE    the slope the formula gives, -(dC/dx)/(dC/dy) or dy/dx, against f: at each
+               point, and at one more point further along its curve.
+   2. CURVE    RK4 from each point, twice (step h and h/2). Along a true solution the
+               distance between the numeric curve and the formula's curve is only the error
+               of RK4, which falls about 16 times when the step is halved. A wrong formula
+               leaves a distance that does not move when the step shrinks. The fall in error
+               is the signal, not its size. The distance is |C(x,y) - C0| / |grad C|: it does
+               not depend on how the formula is scaled, and a formula that is flat - true of
+               every point, like "0" - is never called right. Where the solution changes too
+               fast for h = 0.02 to be reliable, the check is made at h = 0.005.
+   3. SINGULAR a singular solution y = s(x) is put into the equation at many x.
+   A point is called right only when nothing speaks against it: if the form solved for y
+   leaves the numeric curve while the form solved for C follows it, the point is undecided.
+
+   The formulas come from a language model, so they are never handed to eval or Function:
+   compile() below is a small parser for arithmetic and nothing else.
+
+   Loaded by index.html as a plain script (window.DFCheck) and imported by the Node tests
+   (globalThis.DFCheck). */
+(function (root) {
+  'use strict';
+
+  var FUNCS = {
+    sin: Math.sin, cos: Math.cos, tan: Math.tan,
+    asin: Math.asin, acos: Math.acos, atan: Math.atan,
+    arcsin: Math.asin, arccos: Math.acos, arctan: Math.atan,
+    sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh,
+    sec: function (v) { return 1 / Math.cos(v); },
+    csc: function (v) { return 1 / Math.sin(v); },
+    cot: function (v) { return 1 / Math.tan(v); },
+    asinh: Math.asinh, acosh: Math.acosh, atanh: Math.atanh, coth: function (v) { return 1 / Math.tanh(v); },
+    exp: Math.exp, ln: Math.log, log: Math.log, log10: Math.log10,
+    sqrt: Math.sqrt, cbrt: Math.cbrt, abs: Math.abs
+  };
+  var CONSTS = { pi: Math.PI, e: Math.E };
+
+  function finite(v) { return typeof v === 'number' && isFinite(v); }
+
+  /* ---------- the expression language ---------- */
+  function tokenize(src) {
+    var s = String(src), i = 0, out = [], m;
+    while (i < s.length) {
+      var c = s.charAt(i);
+      if (c === ' ' || c === '\t' || c === '\n' || c === '\r') { i++; continue; }
+      m = /^(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/.exec(s.slice(i));
+      if (m) { out.push({ t: 'num', v: parseFloat(m[0]) }); i += m[0].length; continue; }
+      m = /^[A-Za-z_][A-Za-z_0-9]*/.exec(s.slice(i));
+      if (m) { out.push({ t: 'id', v: m[0] }); i += m[0].length; continue; }
+      if ('+-*/^()'.indexOf(c) >= 0) { out.push({ t: c }); i++; continue; }
+      throw new Error('unexpected character "' + c + '"');
+    }
+    return out;
+  }
+
+  // compile('C*exp(x^2) - x^2 - 1', ['x','C']) -> function ({x, C}) -> number
+  function compile(src, vars) {
+    if (typeof src !== 'string' || !src.trim()) throw new Error('empty expression');
+    if (src.length > 600) throw new Error('expression too long');
+    var toks = tokenize(src.replace(/\u2212/g, '-').replace(/[\u00b7\u00d7]/g, '*').replace(/\*\*/g, '^'));
+    var pos = 0;
+    function peek() { return toks[pos]; }
+    function show(k) { return !k ? 'end' : (k.t === 'id' || k.t === 'num') ? String(k.v) : k.t; }
+    function startsAtom(k) { return !!k && (k.t === 'num' || k.t === 'id' || k.t === '('); }
+
+    function expr() {
+      var left = term();
+      for (;;) {
+        var k = peek();
+        if (!k || (k.t !== '+' && k.t !== '-')) return left;
+        pos++;
+        left = (function (a, b, minus) {
+          return minus ? function (env) { return a(env) - b(env); } : function (env) { return a(env) + b(env); };
+        })(left, term(), k.t === '-');
+      }
+    }
+    function term() {
+      var left = unary();
+      for (;;) {
+        var k = peek();
+        if (k && (k.t === '*' || k.t === '/')) {
+          pos++;
+          left = (function (a, b, div) {
+            return div ? function (env) { return a(env) / b(env); } : function (env) { return a(env) * b(env); };
+          })(left, unary(), k.t === '/');
+        } else if (startsAtom(k)) {          // 2x, 3(x+1), (x)(y)
+          left = (function (a, b) { return function (env) { return a(env) * b(env); }; })(left, power());
+        } else return left;
+      }
+    }
+    function unary() {
+      var k = peek();
+      if (k && k.t === '-') { pos++; var a = unary(); return function (env) { return -a(env); }; }
+      if (k && k.t === '+') { pos++; return unary(); }
+      return power();
+    }
+    function power() {                        // -x^2 is -(x^2); 2^-x and x^2^3 = x^(2^3) both work
+      var base = atom(), k = peek();
+      if (k && k.t === '^') {
+        pos++;
+        var r = oddRatio(), ex = unary();
+        // x^(1/3) is a real root for a negative x too, as in equation-reader.js.
+        if (r) return function (env) { var v = base(env), w = Math.pow(Math.abs(v), r[0] / r[1]); return v < 0 && r[0] % 2 ? -w : w; };
+        return function (env) { return Math.pow(base(env), ex(env)); };
+      }
+      return base;
+    }
+    function oddRatio() {                     // (p/q) or (-p/q) with an odd q, right after the ^
+      var i = pos, p, q, minus = 1;
+      if (!toks[i] || toks[i++].t !== '(') return null;
+      if (toks[i] && toks[i].t === '-') { minus = -1; i++; }
+      p = toks[i++]; if (!p || p.t !== 'num' || !toks[i] || toks[i++].t !== '/') return null;
+      q = toks[i++]; if (!q || q.t !== 'num' || !toks[i] || toks[i].t !== ')') return null;
+      return p.v % 1 || q.v % 1 || q.v < 3 || q.v % 2 === 0 ? null : [minus * p.v, q.v];
+    }
+    function atom() {
+      var k = peek();
+      if (!k) throw new Error('the expression ends too soon');
+      if (k.t === 'num') { pos++; var v = k.v; return function () { return v; }; }
+      if (k.t === '(') {
+        pos++; var inner = expr();
+        if (!peek() || peek().t !== ')') throw new Error('missing ")"');
+        pos++; return inner;
+      }
+      if (k.t === 'id') {
+        pos++;
+        var name = k.v, nx = peek();
+        if (vars.indexOf(name) >= 0) return function (env) { return env[name]; };
+        var fn = Object.prototype.hasOwnProperty.call(FUNCS, name.toLowerCase()) ? FUNCS[name.toLowerCase()] : null;
+        if (fn && nx && nx.t === '(') {
+          pos++; var arg = expr();
+          if (!peek() || peek().t !== ')') throw new Error('missing ")" after ' + name + '(');
+          pos++; return function (env) { return fn(arg(env)); };
+        }
+        if (Object.prototype.hasOwnProperty.call(CONSTS, name)) { var c = CONSTS[name]; return function () { return c; }; }
+        throw new Error('unknown name "' + name + '"');
+      }
+      throw new Error('unexpected "' + show(k) + '"');
+    }
+    var f = expr();
+    if (pos !== toks.length) throw new Error('unexpected "' + show(toks[pos]) + '"');
+    return f;
+  }
+
+  /* ---------- Runge-Kutta 4, stopping before trouble ---------- */
+  // Returns the points reached, the start included. Stops at a non-finite slope, at |y| > 1e6,
+  // and where one step changes y by more than a quarter of its size: near a blow-up or a
+  // vertical tangent RK4 itself is not to be trusted, and neither is a verdict taken there.
+  function march(f, x0, y0, h, steps) {
+    var pts = [[x0, y0]], x = x0, y = y0;
+    for (var i = 0; i < steps; i++) {
+      var k1 = f(x, y), k2 = f(x + h / 2, y + h / 2 * k1), k3 = f(x + h / 2, y + h / 2 * k2), k4 = f(x + h, y + h * k3);
+      var yn = y + h / 6 * (k1 + 2 * k2 + 2 * k3 + k4);
+      if (!finite(k1) || !finite(k2) || !finite(k3) || !finite(k4) || !finite(yn)) break;
+      if (Math.abs(yn) > 1e6 || Math.abs(yn - y) > 0.25 * (1 + Math.abs(y))) break;
+      x = x0 + (i + 1) * h; y = yn;
+      pts.push([x, y]);
+    }
+    return pts;
+  }
+  // 100 steps each way from the point: 2 units at the usual step. Where the solution changes
+  // too fast for that step to be reliable, a finer one is used, over half a unit or a tenth of
+  // one (y' = 41y grows by e^41 in one unit).
+  var STEP_SIZES = [0.02, 0.005, 0.001], STEPS = 100;
+
+  // How far the numeric solution itself can be trusted: the stretch on which the run with
+  // step h and the run with step h/2 agree. Where the equation has a singular coefficient
+  // (tan x at pi/2, say) the two part company, and no verdict is taken from there on.
+  function trusted(coarse, fine) {
+    var n = 0;
+    for (var k = 1; k < coarse.length && 2 * k < fine.length; k++) {
+      if (Math.abs(coarse[k][1] - fine[2 * k][1]) > 1e-6 * (1 + Math.abs(fine[2 * k][1]))) break;
+      n = k;
+    }
+    return n;
+  }
+
+  // A formula may be right and still change its constant on the way: arctan(y/x) jumps by pi
+  // where the curve crosses x = 0, and at x = 0 itself it is not defined. The numeric curve is
+  // held against the formula only up to such a place. A jump is told from a formula that is
+  // wrong by two things: up to there the distance is nothing, and it is as large with the step
+  // h/2 as with the step h. What grows, however fast, is smaller after a smaller step.
+  function firstBreak(run, dev, n) {
+    for (var i = 1, most = 0; i <= n; i++) {
+      var d = dev(run[i][0], run[i][1]);
+      if (!finite(d)) return { at: i, size: NaN };
+      if (d > 1e-4 && d > 100 * Math.max(most, 1e-9)) return { at: i, size: d };
+      if (d > 1e-4) return null;
+      if (d > most) most = d;
+    }
+    return null;
+  }
+  // The number of steps (of size h) up to the first such place, or all n of them. The step just
+  // before it is left out too: on the jump itself the formula is steep without end, and a distance
+  // measured by its slope comes out small there, but not nothing.
+  function untilBreak(coarse, fine, dev, n) {
+    var a = firstBreak(coarse, dev, n), b = firstBreak(fine, dev, 2 * n), gap = function (k) { return k && !finite(k.size); };
+    if (!a && !b) return n;
+    var sameJump = a && b && Math.abs(2 * a.at - b.at) <= 2 && b.size >= 0.75 * a.size && a.size >= 0.75 * b.size;
+    if (!sameJump && !gap(a) && !gap(b)) return n;
+    return Math.max(0, Math.min(sameJump || gap(a) ? a.at - 2 : n, sameJump || gap(b) ? Math.floor((b.at - 2) / 2) : n));
+  }
+
+  // dev(x, y) -> a non-negative number that is 0 on the curve the formula predicts.
+  function curveCheck(f, x0, y0, dev) {
+    var out = null;
+    for (var s = 0; s < STEP_SIZES.length; s++) {
+      out = curveCheckAt(f, x0, y0, dev, STEP_SIZES[s]);
+      if (out.steps >= 30) break;
+    }
+    return out;
+  }
+  function curveCheckAt(f, x0, y0, dev, H) {
+    var runs = [[1, 0, 0], [-1, 0, 0]];
+    runs.forEach(function (r) {
+      r[1] = march(f, x0, y0, r[0] * H, STEPS);
+      r[2] = march(f, x0, y0, r[0] * H / 2, 2 * (r[1].length - 1));
+      r[3] = trusted(r[1], r[2]);
+      r[4] = untilBreak(r[1], r[2], dev, r[3]);
+    });
+    var whole = runs[0][3] + runs[1][3], nf = runs[0][3] = runs[0][4], nb = runs[1][3] = runs[1][4];
+    var out = { h: H, from: x0 - nb * H, to: x0 + nf * H, steps: nf + nb, errCoarse: null, errFine: null, ratio: null, verdict: 'unclear', why: '' };
+    if (nf + nb < 30) { out.why = whole < 30 ? 'the numeric solution is reliable on too short a stretch here' : 'the formula is defined on too short a stretch of the curve here'; return out; }
+    function worst(which, mult) {
+      var w = 0;
+      for (var r = 0; r < 2; r++) {
+        for (var i = 1; i <= mult * runs[r][3]; i++) {
+          var d = dev(runs[r][which][i][0], runs[r][which][i][1]);
+          if (!finite(d)) return NaN;
+          if (d > w) w = d;
+        }
+      }
+      return w;
+    }
+    var c = worst(1, 1), d = worst(2, 2);
+    if (!finite(c) || !finite(d)) { out.why = 'the formula is not defined along the curve'; return out; }
+    out.errCoarse = c; out.errFine = d;
+    // One point of the numeric curve well away from the start, for a second look at the slope.
+    var far = nf >= nb ? 0 : 1, at = Math.round(0.6 * runs[far][3]);
+    if (at >= 5) out.sample = runs[far][2][2 * at].slice();
+    out.ratio = d > 0 ? c / d : Infinity;
+    if (d <= 1e-7 || (out.ratio >= 6 && d <= 1e-3)) out.verdict = 'ok';
+    else if (out.ratio < 1.5 && d > 1e-6) { out.verdict = 'bad'; out.why = 'the deviation does not shrink when the step is halved'; }
+    else out.why = 'the numeric solution does not converge cleanly here';
+    return out;
+  }
+
+  // The constant of the curve through (x0, y0) for y = g(x, C): secant from several starts.
+  function fitC(g, x0, y0) {
+    var seeds = [[0, 1], [1, 2], [-1, 1], [0.1, 0.5], [5, 10], [-10, -5], [0.01, 100]];
+    var tol = 1e-9 * (1 + Math.abs(y0));
+    for (var s = 0; s < seeds.length; s++) {
+      var a = seeds[s][0], b = seeds[s][1], fa = g(x0, a) - y0, fb = g(x0, b) - y0;
+      for (var it = 0; it < 60 && finite(fa) && finite(fb); it++) {
+        if (Math.abs(fb) <= tol) return b;
+        if (fb === fa) break;
+        var c = b - fb * (b - a) / (fb - fa);
+        a = b; fa = fb; b = c; fb = g(x0, b) - y0;
+      }
+      if (finite(fb) && Math.abs(fb) <= tol) return b;
+    }
+    return null;
+  }
+
+  function partial(fn, x, y, which) {
+    var d = 1e-6 * (1 + Math.abs(which === 'x' ? x : y));
+    return which === 'x' ? (fn(x + d, y) - fn(x - d, y)) / (2 * d) : (fn(x, y + d) - fn(x, y - d)) / (2 * d);
+  }
+  function gradient(fn, x, y) {
+    var px = partial(fn, x, y, 'x'), py = partial(fn, x, y, 'y');
+    return [px, py, Math.sqrt(px * px + py * py)];
+  }
+  // A formula that is flat where it is asked - "0", or abs(y)/y - singles out no curve at all:
+  // every point satisfies it, so agreeing with it proves nothing. The gradient is compared
+  // with the noise of taking differences, so the test does not depend on the formula's size.
+  function flat(value, grad) { return !finite(grad) || !(grad > 1e-7 * Math.abs(value)); }
+
+  // How far (x, y) lies from the curve phi = C, to first order: |phi - C| / |grad phi|,
+  // relative to the size of y. Measured this way a formula multiplied by a millionth is no
+  // closer to its curve than before.
+  function distance(phi, C) {
+    return function (x, y) {
+      var v = phi(x, y), g = gradient(phi, x, y);
+      if (!finite(v) || flat(v, g[2])) return NaN;
+      return Math.abs(v - C) / (g[2] * (1 + Math.abs(y)));
+    };
+  }
+
+  function compare(x, y, ms, fs) {
+    if (!finite(ms) || !finite(fs)) return null;
+    return { x: x, y: y, formula: ms, equation: fs, diff: Math.abs(ms - fs), ok: Math.abs(ms - fs) <= 1e-5 * (1 + Math.abs(ms) + Math.abs(fs)) };
+  }
+  // The slope the formula gives at a point against the slope the equation gives there.
+  // For phi(x, y) = C it is -phi_x / phi_y, at any point of the plane.
+  function slopeOfImplicit(phi, f, x, y) {
+    var g = gradient(phi, x, y);
+    if (!finite(g[0]) || !finite(g[1]) || !(Math.abs(g[1]) > 1e-12 * (1 + Math.abs(g[0])))) return null;
+    return compare(x, y, -g[0] / g[1], f(x, y));
+  }
+  // For y = g(x) it is g'(x), against the equation at the formula's own point (x, g(x)).
+  function slopeOfExplicit(gx, f, x) {
+    var d = 1e-6 * (1 + Math.abs(x)), y = gx(x);
+    if (!finite(y)) return null;
+    return compare(x, y, (gx(x + d) - gx(x - d)) / (2 * d), f(x, y));
+  }
+
+  /* ---------- equations with several slopes at one point ----------
+     (y')^2 + x y' - y = 0 allows two slopes at most points, so two solutions pass through each of
+     them. A numeric curve follows one, and the formula may well give the other: 2026-12-28 the
+     right solution y = Cx + C^2 was called wrong for that. So here the formula itself is put into
+     the equation, along a stretch of its own curve. */
+  function near(ode, x, y, m) {            // the slope of the equation that lies nearest to m
+    for (var i = 0; i < 25; i++) {
+      var f = ode.residual(x, y, m), d = 1e-6 * (1 + Math.abs(m)), df = (ode.residual(x, y, m + d) - ode.residual(x, y, m - d)) / (2 * d);
+      if (!finite(f) || !finite(df)) return NaN;
+      if (Math.abs(f) < 1e-12 || Math.abs(df) < 1e-12) break;
+      m -= f / df;
+    }
+    return m;
+  }
+  function putIn(ode, places) {            // places: [[x, y, slope of the formula], ...]
+    var worst = 0, n = 0, from = Infinity, to = -Infinity, sample = null;
+    places.forEach(function (p) {
+      var r = finite(p[1]) && finite(p[2]) ? ode.residual(p[0], p[1], p[2]) : NaN;
+      if (!finite(r)) return;
+      n++; from = Math.min(from, p[0]); to = Math.max(to, p[0]); sample = p;
+      worst = Math.max(worst, Math.abs(r) / (1 + p[2] * p[2] + Math.abs(p[1])));
+    });
+    var out = { h: null, from: from, to: to, steps: n, errCoarse: null, errFine: n ? worst : null, ratio: null, verdict: 'unclear', why: '', sample: sample };
+    if (n < 6) out.why = 'the formula is defined at too few places here';
+    else if (worst <= 1e-6) out.verdict = 'ok';
+    else if (worst > 1e-4) { out.verdict = 'bad'; out.why = 'put into the equation, the formula does not satisfy it'; }
+    else out.why = 'put into the equation, the formula leaves a small remainder';
+    return out;
+  }
+  function alongFormula(ode, gx, x0) {
+    var places = [];
+    for (var k = -10; k <= 10; k++) {
+      var x = x0 + 0.1 * k, d = 1e-5 * (1 + Math.abs(x));
+      places.push([x, gx(x), (gx(x + d) - gx(x - d)) / (2 * d)]);
+    }
+    return putIn(ode, places);
+  }
+  function aroundPoint(ode, phi, x0, y0) {
+    var places = [];
+    for (var i = -2; i <= 2; i++) for (var j = -2; j <= 2; j++) {
+      var x = x0 + 0.05 * i, y = y0 + 0.05 * j, g = gradient(phi, x, y);
+      places.push([x, y, Math.abs(g[1]) > 1e-9 * (1 + Math.abs(g[0])) ? -g[0] / g[1] : NaN]);
+    }
+    return putIn(ode, places);
+  }
+
+  /* ---------- the whole check ----------
+     ode:      { slope(x, y) -> y',  residual(x, y, m) -> 0 when y' = m satisfies the equation,
+                 several: true when the equation allows more than one slope at a point,
+                 constants: { a: 2 } -> the values of the other letters, if there are any }
+     solution: { general_solution: { C_of_x_and_y, y_of_x_and_C }, singular_solutions: [{ y_of_x }] }
+     points:   [[x0, y0], ...]     view: { xmin, xmax } for the singular solutions            */
+  function verify(ode, solution, points, view) {
+    var out = { status: 'unverified', points: [], singular: [], problems: [], formulas: { C: null, y: null } };
+    var gs = (solution && solution.general_solution) || {};
+    var phi = null, g = null, constants = (ode && ode.constants) || {}, letters = Object.keys(constants);
+    function env(o) { for (var i = 0; i < letters.length; i++) o[letters[i]] = constants[letters[i]]; return o; }
+    if (typeof gs.C_of_x_and_y === 'string') {
+      try { var p = compile(gs.C_of_x_and_y, ['x', 'y'].concat(letters)); phi = function (x, y) { return p(env({ x: x, y: y })); }; }
+      catch (e) { out.problems.push('The formula solved for C could not be read: ' + e.message); }
+    }
+    if (typeof gs.y_of_x_and_C === 'string') {
+      try { var q = compile(gs.y_of_x_and_C, ['x', 'C'].concat(letters)); g = function (x, C) { return q(env({ x: x, C: C })); }; }
+      catch (e) { out.problems.push('The formula solved for y could not be read: ' + e.message); }
+    }
+
+    // What was really tested - the page shows it, so it can be held against the written answer.
+    out.formulas = { C: phi ? gs.C_of_x_and_y : null, y: g ? gs.y_of_x_and_C : null };
+
+    var sing = [];
+    (solution && Array.isArray(solution.singular_solutions) ? solution.singular_solutions : []).forEach(function (s, i) {
+      var rec = { index: i, maxResidual: null, samples: 0, verdict: 'unclear', why: '' }, fn = null;
+      if (s && typeof s.y_of_x === 'string') {
+        try { var c = compile(s.y_of_x, ['x'].concat(letters)); fn = function (x) { return c(env({ x: x })); }; }
+        catch (e) { rec.why = 'could not be read: ' + e.message; }
+      } else rec.why = 'no formula to check';
+      if (fn) {
+        var a = view && finite(view.xmin) ? view.xmin : -5, b = view && finite(view.xmax) ? view.xmax : 5, worst = 0;
+        for (var k = 0; k <= 60; k++) {
+          var x = a + (b - a) * (k + 0.37) / 61, d = 1e-5 * (1 + Math.abs(x));
+          var y = fn(x), m = (fn(x + d) - fn(x - d)) / (2 * d);
+          if (!finite(y) || !finite(m)) continue;
+          var r = ode.residual(x, y, m);
+          if (!finite(r)) continue;
+          r = Math.abs(r) / (1 + Math.abs(m) + Math.abs(y));
+          if (r > worst) worst = r;
+          rec.samples++;
+        }
+        rec.maxResidual = rec.samples ? worst : null;
+        if (rec.samples < 10) rec.why = 'it is defined at too few of the checked points';
+        else if (worst <= 1e-6) rec.verdict = 'ok';
+        else { rec.verdict = 'bad'; rec.why = 'it does not satisfy the equation'; }
+      }
+      sing.push({ rec: rec, fn: fn });
+      out.singular.push(rec);
+    });
+
+    function severalSlopes(rec, x0, y0) {
+      function sloped(x, y, m) { return compare(x, y, m, near(ode, x, y, m)); }
+      if (g) {
+        var C = phi ? phi(x0, y0) : NaN;
+        if (!(finite(C) && Math.abs(g(x0, C) - y0) <= 1e-7 * (1 + Math.abs(y0)))) C = fitC(g, x0, y0);
+        if (C === null) rec.why = 'no value of C puts this point on y(x)';
+        else {
+          rec.C = C;
+          rec.explicit = alongFormula(ode, function (x) { return g(x, C); }, x0);
+          var d = 1e-5 * (1 + Math.abs(x0)), s = rec.explicit.sample;
+          rec.slope = sloped(x0, y0, (g(x0 + d, C) - g(x0 - d, C)) / (2 * d));
+          if (s) rec.slopeAlong = sloped(s[0], s[1], s[2]);
+        }
+      }
+      if (phi && finite(phi(x0, y0))) {
+        if (rec.C === null) rec.C = phi(x0, y0);
+        rec.implicit = aroundPoint(ode, phi, x0, y0);
+        var gr = gradient(phi, x0, y0);
+        if (!rec.slope && Math.abs(gr[1]) > 1e-9 * (1 + Math.abs(gr[0]))) rec.slope = sloped(x0, y0, -gr[0] / gr[1]);
+      }
+      var both = [rec.explicit, rec.implicit].filter(Boolean);
+      var bad = both.filter(function (c) { return c.verdict === 'bad'; })[0], good = both.some(function (c) { return c.verdict === 'ok'; });
+      if (bad) { rec.verdict = 'bad'; rec.why = bad.why; }
+      else if (good) rec.verdict = 'ok';
+      else if (both.length) rec.why = both[0].why;
+      else {
+        for (var j = 0; j < sing.length; j++) {
+          if (!sing[j].fn || sing[j].rec.verdict !== 'ok' || !(Math.abs(sing[j].fn(x0) - y0) <= 1e-9 * (1 + Math.abs(y0)))) continue;
+          rec.onSingular = j; rec.verdict = 'ok'; rec.why = 'this point lies on the singular solution';
+          return;
+        }
+        if (!rec.why) rec.why = phi || g ? 'the general solution is not defined at this point' : 'no formula to check';
+      }
+    }
+
+    (points || []).forEach(function (pt) {
+      var x0 = pt[0], y0 = pt[1];
+      var rec = { x0: x0, y0: y0, C: null, onSingular: null, slope: null, slopeAlong: null, implicit: null, explicit: null, verdict: 'unclear', why: '' };
+      out.points.push(rec);
+      if (!finite(x0) || !finite(y0)) { rec.why = 'not a number'; return; }
+      if (ode.several) { severalSlopes(rec, x0, y0); return; }
+      if (!finite(ode.slope(x0, y0))) { rec.why = 'the equation is not defined at this point'; return; }
+
+      var C = phi ? phi(x0, y0) : null;
+      if (phi && !finite(C)) {
+        for (var i = 0; i < sing.length; i++) {
+          if (sing[i].fn && Math.abs(sing[i].fn(x0) - y0) <= 1e-9 * (1 + Math.abs(y0))) { rec.onSingular = i; break; }
+        }
+        rec.why = rec.onSingular !== null ? 'this point lies on the singular solution' : 'the general solution is not defined at this point';
+        if (rec.onSingular !== null) rec.verdict = sing[rec.onSingular].rec.verdict === 'ok' ? 'ok' : 'unclear';
+        return;
+      }
+
+      var undecided = function (why) { return { verdict: 'unclear', why: why, h: null, from: null, to: null, steps: 0, errCoarse: null, errFine: null, ratio: null }; };
+      if (phi) {
+        rec.C = C;
+        rec.slope = slopeOfImplicit(phi, ode.slope, x0, y0);
+        var g0 = gradient(phi, x0, y0)[2];
+        if (!finite(g0)) rec.implicit = undecided('the form solved for C cannot be differentiated at this point');
+        else if (flat(C, g0)) rec.implicit = undecided('the form solved for C is flat here: it singles out no curve');
+        else {
+          rec.implicit = curveCheck(ode.slope, x0, y0, distance(phi, C));
+          if (rec.implicit.sample) rec.slopeAlong = slopeOfImplicit(phi, ode.slope, rec.implicit.sample[0], rec.implicit.sample[1]);
+        }
+      }
+      if (g) {
+        var Cg = (phi && finite(g(x0, C)) && Math.abs(g(x0, C) - y0) <= 1e-7 * (1 + Math.abs(y0))) ? C : fitC(g, x0, y0);
+        if (Cg === null) rec.explicit = undecided('no value of C puts this point on y(x)');
+        else {
+          if (rec.C === null) rec.C = Cg;
+          var gx = function (x) { return g(x, Cg); };
+          rec.explicit = curveCheck(ode.slope, x0, y0, function (x, y) { return Math.abs(gx(x) - y) / (1 + Math.abs(y)); });
+          if (!rec.slope) rec.slope = slopeOfExplicit(gx, ode.slope, x0);
+          if (!rec.slopeAlong && rec.explicit.sample) rec.slopeAlong = slopeOfExplicit(gx, ode.slope, rec.explicit.sample[0]);
+        }
+      }
+      if (!rec.implicit && !rec.explicit) { rec.why = 'no formula to check'; return; }
+      var iv = rec.implicit ? rec.implicit.verdict : null, ev = rec.explicit ? rec.explicit.verdict : null;
+      if (iv === 'bad') { rec.verdict = 'bad'; rec.why = rec.implicit.why; }
+      else if (iv === 'ok') {
+        // y(x) often covers one branch only, so where it has nothing to say the form solved
+        // for C decides. Where it speaks against the numeric curve, nothing is called right.
+        if (ev === 'bad') { rec.verdict = 'unclear'; rec.why = 'the form solved for C follows the numeric curve, the form solved for y does not'; }
+        else rec.verdict = 'ok';
+      }
+      else if (ev) { rec.verdict = ev; rec.why = rec.explicit.why; }
+      else { rec.verdict = 'unclear'; rec.why = rec.implicit.why; }
+      // A formula that is constant along the numeric curve has the equation's slope on it. If
+      // the two disagree, one of the checks went wrong, and the point is not called right.
+      if (rec.verdict === 'ok' && [rec.slope, rec.slopeAlong].some(function (s) { return s && !s.ok; })) {
+        rec.verdict = 'unclear'; rec.why = 'the curve agrees but the slope does not: the two checks contradict each other';
+      }
+      // Where uniqueness fails, two solutions pass through one point and the numeric curve can
+      // follow only one of them. If it follows a singular solution that was found right above,
+      // it says nothing against the general solution. (y' = sqrt|y| at (1, 0), found with the
+      // first real solution of 2026-12-28.)
+      if (rec.verdict !== 'ok') {
+        for (var j = 0; j < sing.length; j++) {
+          var s = sing[j];
+          if (!s.fn || s.rec.verdict !== 'ok' || !(Math.abs(s.fn(x0) - y0) <= 1e-9 * (1 + Math.abs(y0)))) continue;
+          var follows = curveCheck(ode.slope, x0, y0, function (x, y) { return Math.abs(s.fn(x) - y) / (1 + Math.abs(y)); });
+          if (follows.verdict !== 'ok') continue;
+          rec.onSingular = j; rec.verdict = 'ok'; rec.why = 'this point lies on the singular solution';
+          rec.C = rec.slope = rec.slopeAlong = rec.implicit = rec.explicit = null;
+          break;
+        }
+      }
+    });
+
+    // A point on a singular solution does not test the general formula: if no other point
+    // tested it, the solution is not called verified.
+    var ok = 0, bad = 0;
+    out.points.forEach(function (r) {
+      if (r.verdict === 'bad') bad++;
+      else if (r.verdict === 'ok' && r.onSingular === null) ok++;
+    });
+    out.singular.forEach(function (r) { if (r.verdict === 'bad') bad++; });
+    out.status = bad ? (ok ? 'partly' : 'mismatch') : ok ? 'verified' : 'unverified';
+    return out;
+  }
+
+  root.DFCheck = { compile: compile, verify: verify, march: march, curveCheck: curveCheck, fitC: fitC };
+})(typeof globalThis !== 'undefined' ? globalThis : this);

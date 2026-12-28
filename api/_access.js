@@ -1,0 +1,40 @@
+// Who is asking, what was typed, and who may call from a browser: the same for every endpoint.
+
+import { readEquation } from './_check.js';
+
+const PAGE_ORIGIN = 'https://shir-openu.github.io';
+
+// What one solution costs, in words: "$3". It has to say what the Gumroad product says.
+export function price() { return process.env.SOLUTION_PRICE || ''; }
+
+// 'free' or 'paid': see the head of api/full-solution.js. Free has to be said; a setting that is
+// missing or misspelled can never give solutions away.
+export function accessOf(req) {
+  if (process.env.SOLUTION_ACCESS === 'free') return 'free';
+  const app = process.env.APP_TOKEN;
+  return app && req.headers['x-direction-field-app'] === app ? 'free' : 'paid';
+}
+
+// What was typed, or the sentence that says why it cannot be solved. An equation this program
+// cannot read is no reason to refuse - the models may well read it - but it has to be one.
+export function questionIn(body) {
+  const { equation } = body || {};
+  if (typeof equation !== 'string' || !equation.trim()) return { error: 'equation is required' };
+  const eq = equation.trim();
+  if (eq.length > 300) return { error: 'The equation is too long.' };
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(eq)) return { error: 'The equation holds characters that cannot be used.' };
+  const r = readEquation(eq);
+  if (!r.ok && !r.unknown) return { error: r.error };
+  return { eq };
+}
+
+export function cors(req, res) {
+  const origin = req.headers.origin || '';
+  // Anything but production also answers a page served from this computer, for testing. A
+  // page that a preview deployment serves itself is of the same origin and needs none.
+  const local = process.env.VERCEL_ENV !== 'production' && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+  res.setHeader('Access-Control-Allow-Origin', local ? origin : PAGE_ORIGIN);
+  res.setHeader('Vary', 'Origin');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Direction-Field-App');
+}
