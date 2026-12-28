@@ -27,23 +27,30 @@ const memory = new Map();       // on a developer's computer, without a store
 const complain = (event, e) => console.error(event + ':', e?.status ?? '', String(e?.message || e).slice(0, 200));
 
 /* ---- the collection ---- */
-let collection = null;          // { byId, byKey }, read once by each server instance
+let collection = null;          // { byId, byName, byKey }, read once by each server instance
 async function readCollection() {
   let zipped;
   if (process.env.COLLECTION_FILE) zipped = readFileSync(process.env.COLLECTION_FILE);
-  else if (inMemory()) return { byId: new Map(), byKey: new Map() };
+  else if (inMemory()) return { byId: new Map(), byName: new Map(), byKey: new Map() };
   else {
     const r = await get(COLLECTION, { access: 'private' });
     if (!r || r.statusCode !== 200) throw new Error('the collection is not in the store');
     zipped = Buffer.from(await new Response(r.stream).arrayBuffer());
   }
   const list = JSON.parse(gunzipSync(zipped).toString('utf8'));
-  const byId = new Map(), byKey = new Map();
-  for (const e of list) { byId.set(e.id, e); if (e.key && !byKey.has(e.key)) byKey.set(e.key, e); }
-  return { byId, byKey };
+  // An exercise with a condition ends with the solution of that condition: it is found only by
+  // the same condition. One without a condition serves every condition: the page finds the constant.
+  const byId = new Map(), byName = new Map(), byKey = new Map();
+  for (const e of list) {
+    byId.set(e.id, e);
+    const r = readEquation(e.equation), name = r.ok ? nameOf(r) : null;
+    if (name && !byName.has(name.exact)) byName.set(name.exact, e);
+    if (name && name.exact === name.general && !byKey.has(name.general)) byKey.set(name.general, e);
+  }
+  return { byId, byName, byKey };
 }
 function theCollection() {
-  if (!collection) collection = readCollection().catch((e) => { collection = null; complain('COLLECTION', e); return { byId: new Map(), byKey: new Map() }; });
+  if (!collection) collection = readCollection().catch((e) => { collection = null; complain('COLLECTION', e); return { byId: new Map(), byName: new Map(), byKey: new Map() }; });
   return collection;
 }
 
@@ -78,7 +85,7 @@ export async function findSolved(equation) {
   if (!r.ok) return null;
   const name = nameOf(r);
   if (!name) return null;
-  const own = (await theCollection()).byKey.get(name.general);
+  const { byName, byKey } = await theCollection(), own = byName.get(name.exact) || byKey.get(name.general);
   if (own) return answer(own);
   for (const n of keeping() ? new Set([name.exact, name.general]) : []) {
     try {

@@ -78,6 +78,8 @@ const { read } = await import('../equation-reader.js').then(() => globalThis.DFR
 const own = [
   { id: 'ex1', equation: "y' = 2xy", solution: solutionOf("y' = 2*x*y", 'y=Ce^{x^{2}}', 'y*exp(-x^2)', 'C*exp(x^2)', { notes: 'from the collection' }) },
   { id: 'ex2', equation: "y' = x/y", solution: solutionOf("y' = x/y", 'y^{2}-x^{2}=C', 'y^2 - x^2', null, { notes: 'from the collection' }) },
+  { id: 'ex3', equation: "y' = 3y, y(0) = 2", solution: solutionOf("y' = 3*y", 'y=2e^{3x}', 'y*exp(-3*x)', 'C*exp(3*x)', { notes: 'for y(0) = 2' }) },
+  { id: 'ex4', equation: "y' = 3y, y(1) = 0", solution: solutionOf("y' = 3*y", 'y=0', 'y*exp(-3*x)', 'C*exp(3*x)', { notes: 'for y(1) = 0' }) },
 ].map((e) => ({ ...e, key: read(e.equation).key() }));
 const file = join(mkdtempSync(join(tmpdir(), 'df-')), 'collection.json.gz');
 writeFileSync(file, gzipSync(JSON.stringify(own)));
@@ -104,6 +106,12 @@ let r = await ask({ equation: "dy/dx=2x y" });
 expect('an exercise of the collection comes back at once, however it is typed', [r.status, r.body.status, r.body.by, r.body.solution.notes, starts()], [200, 'done', 'collection', 'from the collection', 0]);
 r = await ask({ equation: "y' = 2xy, y(0) = 3" });
 expect('   with a condition behind it too', [r.status, r.body.by], [200, 'collection']);
+r = [await ask({ equation: "dy/dx = 3y, y(0)=2" }), await ask({ equation: "y' = 3y, y(1) = 0" })];
+expect('an exercise with a condition is found by that very condition', r.map((q) => q.body.solution?.notes), ['for y(0) = 2', 'for y(1) = 0']);
+{
+  const { findSolved } = await import('../api/_solved.js');
+  expect('   and by no other one, and not without it', [await findSolved("y' = 3y, y(0) = 5"), await findSolved("y' = 3y")], [null, null]);
+}
 r = await ask({ exercise: 'ex2' });
 expect('   and by its number in the list', [r.status, r.body.id, r.body.solution.final_answer.latex], [200, 'pool:ex2', 'y^{2}-x^{2}=C']);
 expect('   a number that is not there: 404', (await ask({ exercise: 'nope' })).status, 404);

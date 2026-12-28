@@ -484,6 +484,8 @@ cases.push(async () => {
   expect('14 the opening demonstration does not run behind it', await page.evaluate(() => document.getElementById('introCursor').classList.contains('visible')), false);
   const fit = await page.evaluate(() => [...document.querySelectorAll('#solutionBox .sol-math, #solutionBox .sol-scroll')].map((n) => ({ over: n.scrollWidth - n.clientWidth, more: n.classList.contains('more'), size: n.style.fontSize })));
   expect('14 a long formula is written smaller, and what is still too wide says that it goes on', fit, (v) => v.length > 8 && v.some((f) => f.size) && v.every((f) => (f.over > 1) === f.more && (!f.size || parseFloat(f.size) >= 0.75)));
+  const stops = await page.evaluate(() => [...document.querySelectorAll('#solutionBox .katex')].map((k) => [(k.parentNode.nextSibling || {}).textContent || '', k.querySelector('.katex-html').textContent]));
+  expect('14 no line begins with the full stop or the comma after a formula', [stops.filter((s) => /^[.,;:]/.test(s[0])).length, stops.filter((s) => /[.,;:]$/.test(s[1])).length], (v) => v[0] === 0 && v[1] >= 3);
   const end = await page.evaluate(async () => { const n = document.querySelector('#solutionBox .more'); if (!n) return 'none'; n.scrollLeft = 9999; await new Promise((r) => setTimeout(r, 200)); return n.classList.contains('more'); });
   expect('14 pushed to its end, it does not say so any more', end, (v) => v === false || v === 'none');
   await page.click('#solutionClose');
@@ -567,6 +569,98 @@ cases.push(async () => {
   const [n, soon] = [calls.get, await page.evaluate(async () => { for (let i = 0; i < 3; i++) document.dispatchEvent(new Event('visibilitychange')); await new Promise((r) => setTimeout(r, 700)); return true; })];
   expect('19 back in sight it asks at once, once', [soon, calls.get - n], (v) => v[1] >= 1 && v[1] <= 2);
   await page.close();
+});
+
+// ---------------------------------------------------------------- 20. the solved exercises: a list to search in
+const LIST = JSON.parse(readFileSync(path.join(ROOT, 'exercises.json'), 'utf8')).items;
+const listed = (page) => page.evaluate(() => ({ text: document.getElementById('solutionBox').innerText, shown: [...document.querySelectorAll('.ex-row')].filter((r) => !r.hidden).length, all: document.querySelectorAll('.ex-row').length, math: document.querySelectorAll('.ex-math .katex').length, bad: document.querySelectorAll('.katex-error').length }));
+async function searchFor(page, words) {
+  await page.evaluate((w) => { const n = document.getElementById('exerciseSearch'); n.value = w; n.dispatchEvent(new Event('input', { bubbles: true })); }, words);
+  return (await listed(page)).shown;
+}
+const kind = (page, name) => page.evaluate((k) => { [...document.querySelectorAll('.ex-kinds button')].find((b) => b.textContent === k).click(); return [...document.querySelectorAll('.ex-row')].filter((r) => !r.hidden).length; }, name);
+cases.push(async () => {
+  const { page, calls, errors } = await paidPage({}, (method, c, url) => url.endsWith('checkout') ? { status: 200, body: { ...SHOP, ready: true } } : null);
+  let fetched = 0;
+  page.on('request', (r) => { if (r.url().endsWith('/exercises.json')) fetched++; });
+  expect('20 the list is not loaded before somebody opens it', await page.evaluate(() => performance.getEntriesByType('resource').some((r) => /exercises/.test(r.name))), false);
+  await page.click('#exercisesBtn');
+  await page.waitForSelector('.ex-row', { timeout: 10000 });
+  let seen = await listed(page);
+  expect('20 every exercise has its row, its formula and its kind', [seen.all, seen.shown, seen.math, seen.bad], (v) => v[0] === LIST.length && v[1] === v[0] && v[2] === v[0] && v[3] === 0 && v[0] >= 87);
+  expect('20 it says how many there are, and what one costs', seen.text, (t) => t.includes(LIST.length + ' exercises') && t.includes('after the payment ($4)'));
+  await page.screenshot({ path: path.join(SHOTS, 'list_1_all.png') });
+  expect('20 search: a function, with and without brackets', [await searchFor(page, 'tan'), await searchFor(page, 'cos(y)'), await searchFor(page, 'cosy')], (v) => v[0] >= 4 && v[0] < 20 && v[1] >= 3 && v[1] === v[2]);
+  expect('20 search: a kind', await searchFor(page, 'bernoulli'), LIST.filter((e) => e.kinds.includes('Bernoulli')).length);
+  expect('20 search: a whole equation, written in another way', await searchFor(page, "dy/dx = -y/x"), 1);
+  expect('20 nothing found: said in words', [await searchFor(page, 'arcsinh'), (await listed(page)).text], (v) => v[0] === 0 && /No exercise like this is in the list/.test(v[1]) && /gold button/.test(v[1]));
+  await searchFor(page, '');
+  expect('20 the kinds as buttons, together with the search', [await kind(page, 'Exact'), await searchFor(page, 'ln'), await kind(page, 'All')], (v) => v[0] === LIST.filter((e) => e.kinds.includes('Exact')).length && v[1] >= 1 && v[1] < v[0] && v[2] > v[1]);
+  await searchFor(page, 'x*y^5');
+  await page.click('.ex-row:not([hidden])');
+  await page.waitForSelector('#payLink', { timeout: 10000 });
+  expect('20 a chosen exercise is on the page, and its solution is ready', [await page.$eval('#plain', (n) => n.value), (await read(page)).text, calls.log.at(-1)], (v) => v[0] === "y' - y = x*y^5" && /This solution is ready/.test(v[1]) && v[2][0] === 'create-checkout' && v[2][1].equation === "y' - y = x*y^5");
+  await page.click('.ex-back');
+  await page.waitForSelector('.ex-row', { timeout: 5000 });
+  expect('20 one press back to the list, which is not loaded again', [(await listed(page)).shown, fetched], (v) => v[0] === LIST.length && v[1] === 1);
+  await page.keyboard.press('Escape');
+  await page.click('#fullSolutionBtn');
+  await page.waitForSelector('#payLink', { timeout: 10000 });
+  expect('20 asked with the gold button: no way back to a list', await page.$('.ex-back'), null);
+  expect('20 no script error on the page', errors, (e) => e.length === 0);
+  await page.close();
+});
+
+// ---------------------------------------------------------------- 21. the same list in the phone app
+cases.push(async () => {
+  const query = '?' + new URLSearchParams({ app: '1', list: '1', x0: '0,0,0', y0: '1,2,-1' }) + '#a%2Bb-name';
+  const job = { 'df.fullSolution.job': { id: 'resp_from_before', equation: "y' = x", started: Date.now() - 5000, stage: 'astra', paid: false } };
+  const solved = { ...JSON.parse(readFileSync(path.join(ROOT, 'test', 'fixture_linear_tan.json'), 'utf8')), status: 'done', by: 'collection' };
+  let { page, calls, errors } = await openPage({ fixture: 'fixture_linear_tan.json', app: true, query, viewport: phone, kept: job, answer: (m) => m === 'POST' ? { status: 200, body: solved } : null });
+  await page.waitForSelector('.ex-row', { timeout: 10000 });
+  await sleep(300);
+  const seen = await listed(page);
+  expect('21 the app opens the list, and nothing is asked before a choice', [seen.all, calls.post, await page.evaluate(() => window.news.join())], (v) => v[0] === LIST.length && v[1] === 0 && v[2] === 'list');
+  expect('21 no price is named in the app', seen.text, (t) => /Choose one, and its full solution opens at once/.test(t) && !/\$|pay/i.test(t));
+  expect('21 what is on its way in the other window is left alone', await page.evaluate(() => [localStorage.getItem('df.fullSolution.job') !== null, document.getElementById('fullSolutionBtn').classList.contains('busy')]), (v) => v[0] === true && v[1] === false);
+  expect('21 every formula fits the phone', await page.evaluate(() => [...document.querySelectorAll('.ex-math')].filter((n) => n.scrollWidth - n.clientWidth > 1).map((n) => n.textContent.slice(0, 40))), (v) => v.length === 0);
+  await page.screenshot({ path: path.join(SHOTS, 'app_4_list.png') });
+  await searchFor(page, "y'*ln(y)");
+  await page.click('.ex-row:not([hidden])');
+  await page.waitForSelector('#solutionBox .sol-verdict', { timeout: 20000 });
+  const news = await page.evaluate(() => window.news);
+  expect('21 the app hears the equation to draw and the point of the condition', [news.map((n) => n.split(' ')[0]).join(), JSON.parse(news[1].slice(9))], (v) => v[0] === 'list,exercise,ready' && v[1].eq === "y'*ln(y) = y" && JSON.stringify(v[1].at) === '[2,1]');
+  expect('21 the solution is asked for with its condition, and the way back is there', [calls.body.equation, await page.$eval('.ex-back', (n) => n.textContent)], (v) => v[0] === "y'*ln(y) = y, y(2) = 1" && v[1] === 'All solved exercises');
+  await page.screenshot({ path: path.join(SHOTS, 'app_5_from_list.png') });
+  expect('21 no script error on the page', errors, (e) => e.length === 0);
+  await page.close();
+  ({ page } = await openPage({ fixture: 'fixture_linear_tan.json', app: true, query, viewport: phone, offer: { access: 'paid', price: '$4' } }));
+  await page.waitForFunction(() => /not available in the app/.test(document.getElementById('solutionBox').innerText), { timeout: 10000 });
+  expect('21 after the trial the list is closed too', (await listed(page)).all, 0);
+  await page.close();
+});
+
+// ---------------------------------------------------------------- 22. feedback about the app
+cases.push(async () => {
+  const sent = (calls) => calls.log.filter((c) => c[0] === 'report').map((c) => c[1]);
+  const answer = (m, c, url) => url.endsWith('/api/report') ? { status: 200, body: { ok: true } } : null;
+  for (const [app, query] of [[true, '?app=1&feedback=1&x0=0,0,0&y0=1,2,-1#a%2Bb-name'], [false, '?feedback=1']]) {
+    const { page, calls, errors } = await openPage({ fixture: 'fixture_linear_tan.json', app, query, viewport: phone, answer, offer: { access: 'paid', price: '$4' } });
+    await page.waitForSelector('.sol-report textarea', { timeout: 10000 });
+    await sleep(1600);
+    const where = app ? 'in the app' : 'on the web';
+    expect('22 ' + where + ': the box is open, after the trial too, and nothing is asked', [(await read(page)).text, calls.post, app ? await page.evaluate(() => window.news.join()) : 'list'], (v) => /Your feedback/.test(v[0]) && /straight to the developer/.test(v[0]) && v[1] === 0 && v[2] === 'list');
+    await page.click('.sol-report .send');
+    expect('22 ' + where + ': an empty box is not sent', [sent(calls).length, (await read(page)).text], (v) => v[0] === 0 && /write a few words first/.test(v[1]));
+    await page.type('.sol-report textarea', 'The arrows are too small on my phone.');
+    await page.screenshot({ path: path.join(SHOTS, app ? 'app_6_feedback.png' : 'web_feedback.png') });
+    await page.click('.sol-report .send');
+    await page.waitForFunction(() => /Thank you\. Your feedback was sent\./.test(document.querySelector('.sol-report').innerText), { timeout: 5000 });
+    expect('22 ' + where + ': the words are sent', sent(calls), (v) => v.length === 1 && v[0].equation === '(feedback)' && v[0].text === 'The arrows are too small on my phone.');
+    if (!app) { await page.click('#solutionClose'); expect('22 on the web the page is behind it', await page.$eval('#fullSolutionBtn', (n) => n.getBoundingClientRect().height > 20), true); }
+    expect('22 ' + where + ': no script error', errors, (e) => e.length === 0);
+    await page.close();
+  }
 });
 
 const ONLY = Number(process.env.CASE) || 0;        // CASE=12: that one alone

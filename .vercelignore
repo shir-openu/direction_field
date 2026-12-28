@@ -5,6 +5,7 @@
 # These files stay in the repo (GitHub Pages still serves them); they are just
 # not uploaded to Vercel.
 index.html
+exercises.json
 old/
 privacy.html
 # solution-check.js is uploaded: the numeric check runs in the page and on the server

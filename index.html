@@ -344,6 +344,17 @@
     #payNote.busy { color: #475569; }
     /* "Report a problem with this solution", at the end of every solution. */
     #solutionBox .sol-report { margin: 14px 0 4px; }
+    /* The list of the solved exercises: a search line, the kinds, and one row for each. */
+    #solutionBox .ex-back { display: block; margin: 0 48px 8px 0; border: 0; background: none; padding: 4px 0; font: inherit; font-size: 14px; color: #8324c4; text-decoration: underline; cursor: pointer; }
+    #exerciseSearch { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid #94a3b8; border-radius: 8px; background: #fff; color: #0f172a; font: inherit; font-size: 16px; }
+    #solutionBox .ex-kinds { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 8px; }
+    #solutionBox .ex-kinds button { padding: 6px 12px; border: 1px solid #c4b5d9; border-radius: 999px; background: #fff; color: #4c1d7a; font: inherit; font-size: 13px; cursor: pointer; }
+    #solutionBox .ex-kinds button.on { background: #8324c4; border-color: #8324c4; color: #fff; }
+    #solutionBox .ex-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; width: 100%; padding: 11px 6px; border: 0; border-top: 1px solid #e2e8f0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+    #solutionBox .ex-row[hidden] { display: none; }
+    #solutionBox .ex-row:hover, #solutionBox .ex-row:focus-visible { background: #f5f0fb; }
+    #solutionBox .ex-math { flex: 1 1 260px; min-width: 0; overflow: hidden; }
+    #solutionBox .ex-kind { flex: none; font-size: 12.5px; color: #8324c4; }
     #solutionBox .sol-report button { border: 0; background: none; padding: 6px 0; font: inherit; font-size: 13.5px; color: #1d4ed8; text-decoration: underline; cursor: pointer; }
     #solutionBox .sol-report textarea { display: block; width: 100%; box-sizing: border-box; padding: 9px 11px; border: 1px solid #94a3b8; border-radius: 8px; background: #fff; color: #0f172a; font: inherit; font-size: 15px; resize: vertical; }
     #solutionBox .sol-report .send { margin: 8px 0 0; padding: 9px 18px; border-radius: 8px; background: #1d4ed8; color: #fff; font-weight: 600; text-decoration: none; }
@@ -746,6 +757,11 @@
              and render as a box. -->
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="3" width="14" height="18" rx="2"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="9" y1="12" x2="15" y2="12"/><line x1="9" y1="16" x2="13" y2="16"/></svg>
         <span id="fullSolutionLabel">Get the full solution</span>
+      </button>
+
+      <button class="btn" id="exercisesBtn" title="Exercises that are solved already. Choose one, and its solution opens at once.">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="9" y1="6" x2="20" y2="6"/><line x1="9" y1="12" x2="20" y2="12"/><line x1="9" y1="18" x2="20" y2="18"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg>
+        Solved exercises
       </button>
     </div>
 
@@ -1167,6 +1183,17 @@
       { name: "Quadratic with x,y",     eq: "x*(y')^2 + y*y' - 1 = 0",      cat: "Implicit",           group: "Implicit" },
     ];
 
+    // An equation that was chosen, not typed: into the field, and drawn.
+    function putEquation(text){
+      latex = text;
+      plain.value = text;
+      if(!usingPlain && mqField) mqField.latex(text);
+      rebuildFunction();
+      renderKaTeX();
+      render();
+      autoGrowTextarea();
+    }
+
     function buildPresets(filter){
       presetsDropdown.innerHTML = '';
       const filterText = (filter || '').toLowerCase().trim();
@@ -1234,13 +1261,7 @@
           btn.appendChild(eqDiv);
           btn.addEventListener('mousedown', (e) => {
             e.preventDefault(); // Don't blur input
-            latex = p.eq;
-            plain.value = p.eq;
-            if(!usingPlain && mqField) mqField.latex(p.eq);
-            rebuildFunction();
-            renderKaTeX();
-            render();
-            autoGrowTextarea();
+            putEquation(p.eq);
             // Close menu after selection
             presetsDropdown.classList.remove('open');
             inlineMenuVisible = false;
@@ -1628,7 +1649,9 @@
          stays usable. The id is kept on the device, so a reload - or a phone that put the
          tab to sleep - picks the wait up again instead of losing the solution.
        - An exercise of the collection, or an equation that was solved before, comes back at
-         once: the API recognises the equation itself, however it is typed.
+         once: the API recognises the equation itself, however it is typed. "Solved exercises"
+         shows what is in the collection (exercises.json: the equations and their kinds, fetched
+         when the list is opened; the solutions stay with the API and come one at a time).
        - When it arrives, solution-check.js tests the formula against the equation itself, on
          this device: the slope at the three points of the page, and a Runge-Kutta solution
          through each of them at two step sizes. What it finds is shown as found - a formula
@@ -1666,19 +1689,27 @@
     }
 
     /* ---- in the phone app ----
-       The app opens this page for the full solution of the equation that is typed there, and for
-       nothing else:   ?app=1&eq=...&x0=...&y0=...#<the name the app gives to the API>
+       The app opens this page for the full solution of the equation that is typed there
+         ?app=1&eq=...&x0=...&y0=...#<the name the app gives to the API>
+       or for the list of the solved exercises (?app=1&list=1&...), or for the feedback window
+       (?app=1&feedback=1), and for nothing else. Without app=1, ?feedback=1 opens the feedback
+       window over the whole page: that is the address the testers of the app are given.
        What follows # is never sent with the address; it goes to the API in a header. The app is
        told how things stand, so that it can say that the solution is ready after the student went
        back to the drawing. Nothing is sold there, and no visit is counted. */
     const inApp = document.documentElement.classList.contains('in-app');
+    const opened = new URLSearchParams(location.search), forFeedback = opened.has('feedback');
+    const inAppList = inApp && !forFeedback && opened.has('list');
+    let fromList = false;      // what the window shows was opened from the list of the solved exercises
     const appHeaders = inApp ? { 'X-Direction-Field-App': decodeURIComponent(location.hash.slice(1)) } : {};
     function tellApp(news) { if (inApp && window.DFApp) window.DFApp.postMessage(news); }
-    if (inApp) showMessage('One moment ...', false);
+    if (inApp) showMessage('One moment ...', false, inAppList ? 'Solved exercises' : forFeedback ? 'Your feedback' : '');
     async function startInApp() {
+      if (forFeedback) { showFeedback(); tellApp('list'); return; }
       if (solving) { showWorking(); return; }               // it was on its way when the app was closed
       const access = await asked;
-      if (access === 'free') fullSolutionBtn.click();
+      if (access === 'free' && inAppList) { showExercises(); tellApp('list'); }
+      else if (access === 'free') fullSolutionBtn.click();
       else if (access) notInApp();
       else showMessage('There is no connection to the solution service. Check your internet connection, go back and try again.', true);
     }
@@ -1731,10 +1762,15 @@
     }
     // A sentence with \( ... \) in it.
     function rich(parent, text) {
-      String(text || '').split(/\\\(([\s\S]+?)\\\)/).forEach((part, i) => {
-        if (!part) return;
-        parent.appendChild(i % 2 ? mathInto(node('span'), part, false) : document.createTextNode(part));
-      });
+      const parts = String(text || '').split(/\\\(([\s\S]+?)\\\)/);
+      for (let i = 0; i < parts.length; i++) {
+        if (!parts[i]) continue;
+        if (i % 2 === 0) { parent.appendChild(document.createTextNode(parts[i])); continue; }
+        const math = parent.appendChild(mathInto(node('span'), parts[i], false));
+        // A full stop or a comma after a formula never begins a line: it joins the formula's end.
+        const end = [...math.querySelectorAll('.katex-html > .base')].pop(), stop = end && /^[.,;:!?)]+/.exec(parts[i + 1]);
+        if (stop) { end.append(stop[0]); parts[i + 1] = parts[i + 1].slice(stop[0].length); }
+      }
       return parent;
     }
     function steps(parent, list) {
@@ -1775,6 +1811,11 @@
       close.id = 'solutionClose'; close.type = 'button'; close.setAttribute('aria-label', 'Close');
       close.addEventListener('click', closeSolution);
       solutionBox.appendChild(close);
+      if (fromList) {
+        const back = node('button', 'ex-back', 'All solved exercises');
+        back.type = 'button'; back.addEventListener('click', showExercises);
+        solutionBox.appendChild(back);
+      }
       solutionBox.appendChild(node('h3', isError ? 'sol-err' : '', title));
       solutionPanel.scrollTop = 0;
       return solutionBox;
@@ -1817,8 +1858,8 @@
     // quarters of its size; what is still too wide can be pushed sideways, and its edge says so.
     function fitToScreen() {
       const wide = (n) => n.scrollWidth - n.clientWidth - Math.ceil(n.scrollLeft) > 1;
-      solutionBox.querySelectorAll('.sol-math, .sol-scroll').forEach((n) => {
-        if (n.classList.contains('sol-math')) {
+      solutionBox.querySelectorAll('.sol-math, .ex-math, .sol-scroll').forEach((n) => {
+        if (!n.classList.contains('sol-scroll')) {
           n.style.fontSize = '';
           const part = n.clientWidth / n.scrollWidth;
           if (part < 1) n.style.fontSize = Math.max(0.75, part * 0.99).toFixed(3) + 'em';
@@ -1827,39 +1868,59 @@
         n.onscroll = () => n.classList.toggle('more', wide(n));
       });
     }
-    window.addEventListener('resize', () => { if (solutionPanel.classList.contains('open')) fitToScreen(); });
+    window.addEventListener('resize', () => {
+      if (!solutionPanel.classList.contains('open')) return;
+      fitToScreen();
+      // The keyboard of a phone has come up: what is being written stays above it.
+      const report = document.activeElement && document.activeElement.closest('.sol-report');
+      if (report) report.scrollIntoView({ block: 'nearest' });
+    });
+
+    // What a reader writes to the developer: a box, a button, and what became of it (api/report.js).
+    function writeBox(all, about, name, hint, emptyIsFine) {
+      const text = node('textarea'), send = node('button', 'send', 'Send ' + name), said = node('p', 'sol-small');
+      text.rows = 3; text.maxLength = 1000; text.placeholder = hint; text.setAttribute('aria-label', hint);
+      send.type = 'button';
+      said.setAttribute('role', 'status');
+      send.onclick = async () => {
+        if (!emptyIsFine && !text.value.trim()) { said.textContent = 'Please write a few words first.'; return; }
+        send.disabled = true;
+        said.textContent = 'Sending ...';
+        try {
+          const r = await fetch(`${API_BASE}/api/report`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...appHeaders }, body: JSON.stringify({ equation: about, text: text.value }) });
+          const data = await r.json().catch(() => ({}));
+          if (!r.ok || !data.ok) throw new Error(data.error || '');
+          all.replaceChildren(node('p', 'sol-small', 'Thank you. Your ' + name + ' was sent.'));
+        } catch (e) {
+          // A browser's own words for a lost connection ("Failed to fetch") help nobody.
+          said.textContent = e instanceof TypeError || !e.message ? 'The ' + name + ' could not be sent. Please check your connection and try again.' : e.message;
+          send.disabled = false;
+        }
+      };
+      all.replaceChildren(text, send, said);
+      return text;
+    }
 
     // An AI wrote the solution: whoever reads it can say here that something in it is wrong or
-    // out of place (api/report.js).
+    // out of place.
     function reportBox(equation) {
       const all = node('div', 'sol-report');
       const open = node('button', '', 'Report a problem with this solution');
       open.type = 'button';
       open.onclick = () => {
-        const text = node('textarea'), send = node('button', 'send', 'Send report'), said = node('p', 'sol-small');
-        text.rows = 3; text.maxLength = 1000; text.placeholder = 'What is wrong? (you may leave this empty)'; text.setAttribute('aria-label', 'What is wrong?');
-        send.type = 'button';
-        said.setAttribute('role', 'status');
-        send.onclick = async () => {
-          send.disabled = true;
-          said.textContent = 'Sending ...';
-          try {
-            const r = await fetch(`${API_BASE}/api/report`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...appHeaders }, body: JSON.stringify({ equation, text: text.value }) });
-            const data = await r.json().catch(() => ({}));
-            if (!r.ok || !data.ok) throw new Error(data.error || '');
-            all.replaceChildren(node('p', 'sol-small', 'Thank you. Your report was sent.'));
-          } catch (e) {
-            // A browser's own words for a lost connection ("Failed to fetch") help nobody.
-            said.textContent = e instanceof TypeError || !e.message ? 'The report could not be sent. Please check your connection and try again.' : e.message;
-            send.disabled = false;
-          }
-        };
-        all.replaceChildren(text, send, said);
-        text.focus({ preventScroll: true });
+        writeBox(all, equation, 'report', 'What is wrong? (you may leave this empty)', true).focus({ preventScroll: true });
         all.scrollIntoView({ block: 'nearest' });
       };
       all.appendChild(open);
       return all;
+    }
+
+    // A word about the app or the page as a whole.
+    function showFeedback() {
+      const root = openDialog('Your feedback', false);
+      root.appendChild(node('p', '', 'What works well, what does not work, and what is missing? Your words go straight to the developer.'));
+      const text = writeBox(root.appendChild(node('div', 'sol-report')), '(feedback)', 'feedback', 'Write here', false);
+      text.rows = 6;
     }
 
     function renderSolution(rec) {
@@ -2182,6 +2243,7 @@
       if (last && typeof last.equation === 'string' && last.payload && last.payload.solution && Date.now() - last.at < LAST_LIFE) {
         lastSolution = { equation: last.equation, ode: compileOde(last.equation), payload: last.payload, check: null };
       }
+      if (inAppList || inApp && forFeedback) return;      // what is on its way belongs to the other window of the app
       const job = stored(STORE_JOB);
       // The app opens this page for one equation. What was on its way for another one is not
       // waited for: whoever asks for that one again finds it at the API.
@@ -2268,15 +2330,19 @@
       showPayWindow(equation, ode, shop);
     }
 
-    fullSolutionBtn.addEventListener('click', async () => {
+    // The opening demonstration types and drags a point. It ends here, and the point goes back to
+    // its place.
+    async function endTour() {
+      if (!introRunning) return;
+      introAbort = true;
+      for (let i = 0; introRunning && i < 40; i++) await new Promise((r) => setTimeout(r, 25));
+    }
+
+    fullSolutionBtn.addEventListener('click', () => { fromList = false; askForSolution(); });
+    async function askForSolution() {
       if (solving) { showWorking(); return; }                 // a solution is on its way: show the wait again
-      // The opening demonstration drags a point. It ends here, and the point goes back to its
-      // place before the points are read.
-      if (introRunning) {
-        introAbort = true;
-        for (let i = 0; introRunning && i < 40; i++) await new Promise((r) => setTimeout(r, 25));
-        if (solving) { showWorking(); return; }
-      }
+      await endTour();
+      if (solving) { showWorking(); return; }
       const equation = readEquation();
       if (!equation) { showMessage('Type an equation first.', true); return; }
       // Same equation: the solution is already here. It is checked again at the points as
@@ -2297,7 +2363,80 @@
       } finally {
         fullSolutionBtn.disabled = false;
       }
-    });
+    }
+
+    /* ---- the solved exercises ---- */
+    let exercises = null;           // the list, once somebody has opened it
+    // For the search 2*x*sin(x), "2x sin x" and 2xsin(x) are one.
+    const flat = (text) => String(text).toLowerCase().replace(/[\s*()\[\]{}]/g, '').replace(/[\u2018\u2019\u2032]/g, "'");
+    async function showExercises() {
+      fromList = false;
+      const root = openDialog('Solved exercises', false);
+      const about = root.appendChild(node('p', '', 'One moment ...'));
+      await endTour();
+      try {
+        if (!exercises) { const r = await fetch('exercises.json'); if (!r.ok) throw new Error(String(r.status)); exercises = (await r.json()).items; }
+      } catch (e) {
+        if (about.isConnected) showMessage('The list could not be loaded. Please check your connection and try again.', true);
+        return;
+      }
+      await new Promise(whenReady);
+      if (!about.isConnected) return;               // the window shows something else by now
+      about.textContent = exercises.length + ' exercises, solved step by step and checked. ' + (offer.access === 'paid' && offer.price
+        ? 'Choose one: after the payment (' + offer.price + ') its full solution opens at once.' : 'Choose one, and its full solution opens at once.');
+
+      const search = node('input');
+      search.id = 'exerciseSearch'; search.type = 'search'; search.spellcheck = false; search.autocomplete = 'off';
+      search.placeholder = 'Search: sin, y^2, Bernoulli, or a whole equation';
+      search.setAttribute('aria-label', 'Search in the solved exercises');
+      root.appendChild(search);
+
+      const chips = root.appendChild(node('div', 'ex-kinds'));
+      let kind = '';
+      const kinds = [...new Set(exercises.flatMap((it) => it.kinds))];
+      [''].concat(kinds).forEach((k) => {
+        const chip = chips.appendChild(node('button', k ? '' : 'on', k || 'All'));
+        chip.type = 'button';
+        chip.addEventListener('click', () => {
+          kind = k;
+          [...chips.children].forEach((c) => c.classList.toggle('on', c === chip));
+          filter();
+        });
+      });
+      const none = root.appendChild(node('p', '', 'No exercise like this is in the list. ' + (inApp ? 'Go back to the drawing, type your equation' : 'Close this window, type your equation') + ' and press the gold button: the AI solves it.'));
+      const rows = exercises.map((it) => {
+        const row = root.appendChild(node('button', 'ex-row'));
+        row.type = 'button';
+        row.appendChild(mathInto(node('span', 'ex-math'), it.tex + (it.cond ? ',\\quad ' + it.cond : ''), false));
+        row.appendChild(node('span', 'ex-kind', it.kinds.join(', ')));
+        row.addEventListener('click', () => openExercise(it));
+        return row;
+      });
+      function filter() {
+        const words = search.value.trim(), text = flat(words), r = words ? window.DFRead.read(words) : null, key = r && r.ok ? r.key() : null;
+        let shown = 0;
+        exercises.forEach((it, i) => {
+          const found = !text || (key && key === it.key) || flat(it.eq).includes(text) || flat(it.kinds.join(' ')).includes(text);
+          rows[i].hidden = !found || (kind && !it.kinds.includes(kind));
+          if (!rows[i].hidden) shown++;
+        });
+        none.hidden = shown > 0;
+      }
+      search.addEventListener('input', filter);
+      filter();
+      fitToScreen();
+      if (window.matchMedia('(pointer: fine)').matches) search.focus({ preventScroll: true });
+    }
+    // Its equation goes to the drawing, and its solution comes the way every solution comes.
+    function openExercise(it) {
+      if (solving) { showWorking(); return; }
+      fromList = true;
+      putEquation(it.eq);
+      const r = compileOde(it.eq);
+      tellApp('exercise ' + JSON.stringify({ eq: it.draw || it.eq, at: (r && r.initial[0]) || null }));
+      askForSolution();
+    }
+    document.getElementById('exercisesBtn').addEventListener('click', showExercises);
 
     /* ===== THEME ===== */
     themeToggleBtn.addEventListener('click', () => {
@@ -2828,6 +2967,7 @@
       }
       // Always run intro on page load - unless a solution is on its way or already open: the
       // intro drags the points, and the solution is checked at the points.
+      if (forFeedback && !inApp) showFeedback();
       if (inApp) startInApp();
       else setTimeout(() => { if (!solving && !solutionPanel.classList.contains('open')) runIntro(); }, 1000);
     }
