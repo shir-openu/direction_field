@@ -530,6 +530,12 @@ cases.push(async () => {
   await page.waitForSelector('#fullSolutionBtn.busy', { timeout: 10000 });
   expect('16 on the public page the wait goes on, whatever is typed', calls.post, 0);
   await page.close();
+  const last = { 'df.fullSolution.last': { equation: "y' = 0.5*x*y", payload: JSON.parse(readFileSync(path.join(ROOT, 'test', 'fixture_linear_tan.json'), 'utf8')), at: Date.now() - 60000 } };
+  ({ page, calls } = await openPage({ fixture: 'fixture_linear_tan.json', app: true, query: APP_QUERY, viewport: phone, kept: last }));
+  await page.waitForSelector('#solutionBox .sol-verdict', { timeout: 40000 });
+  await sleep(300);
+  expect('16 a solution that is still on this device: shown without asking, and the app knows', [calls.post, await page.evaluate(() => window.news)], (v) => v[0] === 0 && v[1].join() === 'ready');
+  await page.close();
 });
 cases.push(async () => {
   const { page } = await openPage({ fixture: 'fixture_linear_tan.json', app: true, query: APP_QUERY, viewport: phone, answer: (m) => m === 'POST' ? { status: 429, body: { error: 'You have already had your 3 free solutions for today. You can ask for more tomorrow.' } } : null });
@@ -657,8 +663,23 @@ cases.push(async () => {
     await page.click('.sol-report .send');
     await page.waitForFunction(() => /Thank you\. Your feedback was sent\./.test(document.querySelector('.sol-report').innerText), { timeout: 5000 });
     expect('22 ' + where + ': the words are sent', sent(calls), (v) => v.length === 1 && v[0].equation === '(feedback)' && v[0].text === 'The arrows are too small on my phone.');
-    if (!app) { await page.click('#solutionClose'); expect('22 on the web the page is behind it', await page.$eval('#fullSolutionBtn', (n) => n.getBoundingClientRect().height > 20), true); }
+    if (!app) { await page.click('#solutionClose'); expect('22 on the web the page is behind it', await page.$eval('#shareBtn', (n) => n.getBoundingClientRect().height > 20), true); }
     expect('22 ' + where + ': no script error', errors, (e) => e.length === 0);
+    await page.close();
+  }
+});
+
+// ---------------------------------------------------------------- 23. links that come out of the phone app lead to no shop
+cases.push(async () => {
+  const seenButtons = (page) => page.evaluate(() => ['fullSolutionBtn', 'exercisesBtn', 'shareBtn'].map((id) => document.getElementById(id).getBoundingClientRect().height > 20));
+  for (const [query, shop] of [['?' + new URLSearchParams({ eq: "y' = x + y", from: 'app' }), false], ['?feedback=1', false], ['?' + new URLSearchParams({ eq: "y' = x + y" }), true]]) {
+    const { page, errors } = await openPage({ fixture: 'fixture_linear_tan.json', query, offer: { access: 'paid', price: '$4' } });
+    expect('23 ' + query.slice(0, 40) + (shop ? ': the page with everything' : ': the drawing without anything to buy'), await seenButtons(page), (v) => v.join() === [shop, shop, true].join());
+    if (!shop && query.includes('eq=')) {
+      expect('23 the equation of the link is there', [await page.$eval('#plain', (n) => n.value), /\$4|full solution/i.test(await page.evaluate(() => document.body.innerText))], (v) => v[0] === "y' = x + y" && v[1] === false);
+      await page.screenshot({ path: path.join(SHOTS, 'web_from_app.png') });
+    }
+    expect('23 no script error', errors, (e) => e.length === 0);
     await page.close();
   }
 });
