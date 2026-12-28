@@ -40,7 +40,7 @@ const browser = await puppeteer.launch({ executablePath: EXE, headless: 'new', a
 
 // A page with the API answered from a fixture. answer(calls) may return a whole response to
 // stand in for the usual one.
-async function openPage({ fixture, pollsBeforeDone = 2, viewport, theme, answer, offer = { access: 'free', price: '' } }) {
+async function openPage({ fixture, pollsBeforeDone = 2, viewport, theme, answer, offer = { access: 'free', price: '' }, query = '', app = false }) {
   // A context of its own: nothing that is kept on the device is shared between the cases.
   const page = await (await browser.createBrowserContext()).newPage();
   if (viewport) await page.setViewport(viewport);
@@ -48,28 +48,32 @@ async function openPage({ fixture, pollsBeforeDone = 2, viewport, theme, answer,
   // MathQuill needs jQuery, which the page never loaded: its error is as old as the page and
   // the page falls back to the plain field. Only errors from anywhere else count here.
   page.on('pageerror', (e) => { if (!/mathquill/.test(String(e.stack))) errors.push(e.message); });
-  const calls = { post: 0, get: 0, body: null, log: [] };
+  const calls = { post: 0, get: 0, body: null, log: [], names: [], beacons: 0 };
+  // The phone app puts this object into the page.
+  if (app) await page.evaluateOnNewDocument(() => { window.news = []; window.DFApp = { postMessage: (m) => window.news.push(m) }; });
   await page.setRequestInterception(true);
   page.on('request', (req) => {
     const url = req.url();
-    const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' };
+    const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type, X-Direction-Field-App', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' };
     if (url.startsWith('https://direction-field.vercel.app/api/')) {
       if (req.method() === 'OPTIONS') return req.respond({ status: 200, headers: cors });
       const json = (status, body) => req.respond({ status, headers: cors, contentType: 'application/json', body: typeof body === 'string' ? body : JSON.stringify(body) });
-      if (url.endsWith('?info=1')) return json(200, offer);
+      if (!/[?&]id=/.test(url)) calls.names.push(req.headers()['x-direction-field-app'] || '');
+      if (url.endsWith('?info=1')) return offer ? json(200, offer) : req.abort();
       if (req.method() === 'POST') { calls.post++; calls.body = JSON.parse(req.postData()); calls.log.push([url.split('/api/')[1], calls.body]); } else calls.get++;
       const special = answer && answer(req.method(), calls, url);
       if (special) return json(special.status, special.body);
       if (req.method() === 'POST') return json(202, { id: 'resp_test_1', status: 'working', model: 'TEST', effort: 'none' });
       return json(200, calls.get > pollsBeforeDone ? readFileSync(path.join(ROOT, 'test', fixture), 'utf8') : { status: 'working' });
     }
-    if (url.includes('beacon.js')) return req.abort();      // the visit counter must not count tests
+    if (url.includes('beacon.js')) { calls.beacons++; return req.abort(); }      // the visit counter must not count tests
     return req.continue();
   });
   // Every case starts with nothing kept on the device from the case before it.
   await page.goto(base + '/index.html', { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => localStorage.clear());
-  await page.goto(base + '/index.html', { waitUntil: 'networkidle2' });
+  Object.assign(calls, { names: [], beacons: 0 });
+  await page.goto(base + '/index.html' + query, { waitUntil: 'networkidle2' });
   await page.waitForFunction(() => window.katex && window.DFCheck, { timeout: 20000 });
   if (theme === 'light') await page.click('#themeToggle');
   return { page, calls, errors };
@@ -460,6 +464,48 @@ cases.push(async () => {
     expect('13 no script error on the page', errors, (e) => e.length === 0);
     await page.close();
   }
+});
+
+// ---------------------------------------------------------------- 14. opened by the phone app
+const APP_QUERY = '?' + new URLSearchParams({ app: '1', eq: "y' = 0.5*x*y", x0: '0.5,0,-1', y0: '1,2,-1' }) + '#a%2Bb-name';
+const phone = { width: 400, height: 820, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
+const onlyTheSolution = (page) => page.evaluate(() => [[5, 5], [200, 60], [395, 400], [200, 800]].every(([x, y]) => document.getElementById('solutionPanel').contains(document.elementFromPoint(x, y))));
+cases.push(async () => {
+  const { page, calls, errors } = await openPage({ fixture: 'fixture_linear_tan.json', app: true, query: APP_QUERY, viewport: phone });
+  await page.waitForSelector('#solutionClock', { timeout: 10000 });
+  const seen = await read(page);
+  expect('14 the solution is asked for at once, with the equation and the points of the app', calls.body, (b) => b && b.equation === "y' = 0.5*x*y" && JSON.stringify(b.points) === '[[0.5,1],[0,2],[-1,-1]]');
+  expect('14 the app gives its name with every question', calls.names, (v) => v.length === 2 && v.every((n) => n === 'a+b-name'));
+  expect('14 nothing else of the page is on the screen', await onlyTheSolution(page), true);
+  expect('14 the wait speaks of the app', seen.text, (t) => /free solution is on its way/.test(t) && /The app tells you when the solution is ready/.test(t));
+  await page.screenshot({ path: path.join(SHOTS, 'app_1_waiting.png') });
+  await page.waitForSelector('#solutionBox .sol-verdict', { timeout: 40000 });
+  await sleep(1500);
+  expect('14 the opening demonstration does not run behind it', await page.evaluate(() => document.getElementById('introCursor').classList.contains('visible')), false);
+  await page.click('#solutionClose');
+  expect('14 the app is told: working, ready, close', await page.evaluate(() => window.news), (v) => v.join() === 'working,ready,close');
+  expect('14 the page stays open behind the app', (await read(page)).open, true);
+  expect('14 no visit is counted', calls.beacons, 0);
+  expect('14 no script error on the page', errors, (e) => e.length === 0);
+  await page.screenshot({ path: path.join(SHOTS, 'app_2_solution.png') });
+  await page.close();
+});
+cases.push(async () => {
+  let { page, calls } = await openPage({ fixture: 'fixture_linear_tan.json', app: true, query: APP_QUERY, viewport: phone, offer: { access: 'paid', price: '$4' } });
+  await page.waitForFunction(() => /not available in the app/.test(document.getElementById('solutionBox').innerText), { timeout: 10000 });
+  expect('15 after the trial: said in words, nothing is sold and nothing is asked', [(await read(page)).text, calls.post], (v) => !/\$|gumroad|pay/i.test(v[0]) && v[1] === 0);
+  await page.close();
+  ({ page, calls } = await openPage({ fixture: 'fixture_linear_tan.json', app: true, query: APP_QUERY, viewport: phone, answer: (m) => m === 'POST' ? { status: 402, body: { error: 'payment_required', price: '$4' } } : null }));
+  await page.waitForFunction(() => /not available in the app/.test(document.getElementById('solutionBox').innerText), { timeout: 10000 });
+  expect('15 the trial ends at that very moment: the same', [(await read(page)).text, calls.log.map((c) => c[0]).join()], (v) => !/\$|gumroad|pay/i.test(v[0]) && v[1] === 'full-solution');
+  await page.close();
+  ({ page, calls } = await openPage({ fixture: 'fixture_linear_tan.json', app: true, query: APP_QUERY, viewport: phone, offer: null }));
+  await page.waitForFunction(() => /no connection/.test(document.getElementById('solutionBox').innerText), { timeout: 10000 });
+  expect('15 without a connection: said in words, nothing is asked', calls.post, 0);
+  await page.close();
+  ({ page, calls } = await openPage({ fixture: 'fixture_linear_tan.json' }));
+  expect('15 the public page counts its visit as before, and gives no name', [calls.beacons, calls.names.join('|')], (v) => v[0] === 1 && v[1] === '');
+  await page.close();
 });
 
 const ONLY = Number(process.env.CASE) || 0;        // CASE=12: that one alone
