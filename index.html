@@ -1821,7 +1821,7 @@
         const numeric = box(root, 'sol-num', 'Numeric check');
         steps(numeric, s.check_numeric);
         if (slopeRows.length) {
-          numeric.appendChild(node('div', 'sol-sub', 'Recomputed on your device: each point of the page, and one more point on its curve'));
+          numeric.appendChild(node('div', 'sol-sub', check.elsewhere ? 'Recomputed on your device, at points where the equation is defined' : 'Recomputed on your device: each point of the page, and one more point on its curve'));
           table(numeric, ['point', 'slope of the formula', 'slope of the equation', 'difference'], slopeRows);
         }
       }
@@ -1898,7 +1898,18 @@
     }
     function runCheck(ode, solution, points) {
       try {
-        if (window.DFCheck) return window.DFCheck.verify(ode, solution, points, { xmin, xmax });
+        const { verify, MORE_POINTS, OTHER_POINTS } = window.DFCheck, view = { xmin, xmax };
+        const check = verify(ode, solution, points, view);
+        if (check.status !== 'unverified' || !(check.formulas.C || check.formulas.y)) return check;
+        // The points of the page can lie where the equation is not defined, x = 0 in y/x for
+        // example. Then the formula is tested at other points: every one that contradicts it is
+        // shown, and four that agree.
+        const wider = verify(ode, solution, points.concat(MORE_POINTS, OTHER_POINTS), view);
+        if (wider.status === 'unverified') return check;
+        let agree = 0;
+        wider.points = wider.points.filter((p, i) => i < points.length || p.verdict === 'bad' || (p.verdict === 'ok' && ++agree <= 4));
+        wider.elsewhere = true;
+        return wider;
       } catch (e) { /* reported below */ }
       return { status: 'unverified', points: [], singular: [], formulas: {}, problems: ['The checking program could not run on this device.'] };
     }

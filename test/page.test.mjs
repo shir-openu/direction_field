@@ -435,6 +435,33 @@ cases.push(async () => {
   await page.close();
 });
 
+// ---------------------------------------------------------------- 13. the page's own points decide nothing
+cases.push(async () => {
+  const solved = (C) => ({ status: 200, body: { ...JSON.parse(readFileSync(path.join(ROOT, 'test', 'fixture_wrong_formula.json'), 'utf8')), solution: {
+    equation_latex: "y' = y/x + x", understood: '', classification: 'Linear.', method: 'Integrating factor.', steps: [{ text: 'Integrate:', math: 'y/x = x + C' }], has_closed_form: true,
+    final_answer: { latex: 'y = x^2 + Cx', remark: '' }, general_solution: { C_of_x_and_y: C, y_of_x_and_C: '' }, check_substitution: [], check_numeric: [],
+    domain: 'x is not 0.', irreversible_steps: 'None.', existence_uniqueness: 'For every x that is not 0.', singular_solutions: [], notes: '' } } });
+  for (const [formula, right] of [['(y - x^2)/x', true], ['(y + x^2)/x', false]]) {
+    const { page, calls, errors } = await openPage({ fixture: 'fixture_linear_tan.json', answer: (method) => method === 'GET' ? solved(formula) : null });
+    await type(page, 'y/x + x');
+    await page.click('#fullSolutionBtn');
+    await page.waitForSelector('#solutionBox .sol-verdict', { timeout: 40000 });
+    await sleep(300);
+    const seen = await read(page), curve = seen.tables[seen.tables.length - 1].slice(1);
+    expect('13 the points of the page lie on x = 0, where y/x is not defined', calls.body.points, (v) => v.every((q) => q[0] === 0));
+    if (right) {
+      expect('13 the formula is tested at other points, and agrees', seen.verdict, (t) => /agrees with a numeric solution/.test(t));
+      expect('13 the table: the three points of the page, not checked, and four that agree', curve.map((row) => row[1].slice(0, 11)), (v) => v.length === 7 && v.slice(0, 3).every((t) => t === 'not checked') && v.slice(3).every((t) => t === 'agrees'));
+      expect('13 it says where the slopes were compared', seen.text, (t) => /at points where the equation is defined/.test(t));
+      await shot(page, 'elsewhere_2_solution', 1500);
+    } else {
+      expect('13 a wrong formula is called wrong there too, at every point that shows it', [seen.verdict, curve.filter((row) => row[1] === 'DOES NOT AGREE').length], (v) => /does NOT agree/.test(v[0]) && v[1] >= 5);
+    }
+    expect('13 no script error on the page', errors, (e) => e.length === 0);
+    await page.close();
+  }
+});
+
 const ONLY = Number(process.env.CASE) || 0;        // CASE=12: that one alone
 await Promise.all(cases.map((run, i) => (ONLY && ONLY !== i + 1 ? Promise.resolve() : run()).catch((e) => { failed++; console.log('FAIL case ' + (i + 1) + ' stopped: ' + e.message); })));
 

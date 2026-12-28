@@ -531,5 +531,10 @@
     return out;
   }
 
-  root.DFCheck = { compile: compile, verify: verify, march: march, curveCheck: curveCheck, fitC: fitC };
+  // Points to test at beside those of the student, which can lie where the equation is not
+  // defined (x = 0 in y/x). The server uses the same ones (api/_check.js).
+  var MORE_POINTS = [[0.4, 1.3], [1.2, -0.8], [-0.9, 0.6], [1.7, 2.1], [-1.6, -1.4]];
+  var OTHER_POINTS = [[0.3, 0.4], [0.6, 0.2], [1.4, 0.7], [2.3, 0.5], [2.6, 3.1], [-0.4, 0.3], [0.5, -0.35], [3.4, 1.2]];
+
+  root.DFCheck = { compile: compile, verify: verify, march: march, curveCheck: curveCheck, fitC: fitC, MORE_POINTS: MORE_POINTS, OTHER_POINTS: OTHER_POINTS };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

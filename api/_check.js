@@ -12,7 +12,7 @@ import '../equation-reader.js';  // sets globalThis.DFRead
 import '../solution-check.js';   // sets globalThis.DFCheck
 
 const { read } = globalThis.DFRead;
-const { verify } = globalThis.DFCheck;
+const { verify, MORE_POINTS, OTHER_POINTS } = globalThis.DFCheck;
 
 export const readEquation = read;
 
@@ -24,9 +24,6 @@ export function readOde(equation) {
 
 // Points of our own beside the student's, so that a solution is also tested where nobody
 // clicked - and tested at all when no point was sent.
-const MORE_POINTS = [[0.4, 1.3], [1.2, -0.8], [-0.9, 0.6], [1.7, 2.1], [-1.6, -1.4]];
-// Where those lie outside the equation (ln x, sqrt(1 - y^2)): places that most of them allow.
-const OTHER_POINTS = [[0.3, 0.4], [0.6, 0.2], [1.4, 0.7], [2.3, 0.5], [2.6, 3.1], [-0.4, 0.3], [0.5, -0.35], [3.4, 1.2]];
 
 // Did the author solve the equation that was asked? What they say they read is read here too,
 // and the two are compared as equations, not as texts.
