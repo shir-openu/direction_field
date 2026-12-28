@@ -128,6 +128,7 @@ expect('a page on this computer is allowed while not in production', r.headers['
 process.env.VERCEL_ENV = 'production';
 r = await call(handler, { method: 'OPTIONS', headers: { origin: 'http://localhost:5173' } });
 expect('and is not allowed in production', r.headers['access-control-allow-origin'], 'https://shir-openu.github.io');
+delete process.env.VERCEL_ENV;
 r = await call(handler, { method: 'PUT' });
 expect('any other method is refused (405)', r.status, 405);
 

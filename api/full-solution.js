@@ -20,9 +20,9 @@
 // environment and never ship in the page or in the phone app.
 //
 // FREE OR PAID. The web page is answered 402 until a licence key comes with the question. The
-// phone app names itself (X-Direction-Field-App: APP_TOKEN) and is served free for its trial
-// period. Anything but SOLUTION_ACCESS=free means paid, also a setting that is missing. What
-// is free is bounded:
+// phone app names itself (X-Direction-Field-App: APP_TOKEN) and is served free until the last
+// day of its trial period (APP_FREE_UNTIL). Everybody else pays, and so does everybody when a
+// setting is missing. What is free is bounded:
 //   1. one solution has a highest cost - SOLUTION_MAX_OUTPUT_TOKENS and CLAUDE_MAX_USD;
 //   2. the day has a ceiling in dollars, for both models together, and a number of free
 //      solutions for everybody and for one address (api/_ledger.js: 50 / 20 / 3). They are
@@ -78,7 +78,7 @@ const REFUSED_PAID = {
   closed: [503, CLOSED + KEY_IS_GOOD],
 };
 
-const done = (res, r) => { const { free, ...rest } = r; return res.status(200).json(rest); };
+const done = (res, r) => res.status(200).json(r);
 const working = (res, r) => res.status(202).json({ id: r.id, status: 'working', stage: r.stage });
 
 export default async function handler(req, res) {
@@ -123,7 +123,7 @@ export default async function handler(req, res) {
     .map((p) => p.map((v) => Number(v.toPrecision(12))));
 
   try {
-    if (access === 'paid' && !(chosen && chosen.free)) return await sell(res, { eq, pts, chosen, licenceKey });
+    if (access === 'paid') return await sell(res, { eq, pts, chosen, licenceKey });
 
     const ready = chosen || await findSolved(eq);
     if (ready) return done(res, ready);

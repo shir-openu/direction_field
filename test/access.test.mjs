@@ -76,13 +76,13 @@ const starts = () => seen.filter((s) => s.start).length;
 /* ------------------------------------------------------------------ a small collection */
 const { read } = await import('../equation-reader.js').then(() => globalThis.DFRead);
 const own = [
-  { id: 'ex1', free: true, equation: "y' = 2xy", solution: solutionOf("y' = 2*x*y", 'y=Ce^{x^{2}}', 'y*exp(-x^2)', 'C*exp(x^2)', { notes: 'from the collection' }) },
+  { id: 'ex1', equation: "y' = 2xy", solution: solutionOf("y' = 2*x*y", 'y=Ce^{x^{2}}', 'y*exp(-x^2)', 'C*exp(x^2)', { notes: 'from the collection' }) },
   { id: 'ex2', equation: "y' = x/y", solution: solutionOf("y' = x/y", 'y^{2}-x^{2}=C', 'y^2 - x^2', null, { notes: 'from the collection' }) },
 ].map((e) => ({ ...e, key: read(e.equation).key() }));
 const file = join(mkdtempSync(join(tmpdir(), 'df-')), 'collection.json.gz');
 writeFileSync(file, gzipSync(JSON.stringify(own)));
 
-for (const k of ['SOLUTION_ACCESS', 'APP_TOKEN', 'SOLUTION_PRICE', 'GUMROAD_PRODUCT_ID', 'GUMROAD_PRODUCT_URL', 'SOLUTIONS_KEPT', 'ANTHROPIC_API_KEY', 'BLOB_READ_WRITE_TOKEN', 'BLOB_STORE_ID', 'SPENDING_KEY', 'VERCEL_ENV', 'DAILY_USD_LIMIT', 'SOLUTION_DAILY_LIMIT', 'SOLUTION_DAILY_LIMIT_PER_IP', 'SOLUTION_MODEL', 'SOLUTION_EFFORT', 'SOLUTION_MAX_OUTPUT_TOKENS']) delete process.env[k];
+for (const k of ['SOLUTION_ACCESS', 'APP_TOKEN', 'APP_FREE_UNTIL', 'SOLUTION_PRICE', 'GUMROAD_PRODUCT_ID', 'GUMROAD_PRODUCT_URL', 'SOLUTIONS_KEPT', 'ANTHROPIC_API_KEY', 'BLOB_READ_WRITE_TOKEN', 'BLOB_STORE_ID', 'SPENDING_KEY', 'VERCEL_ENV', 'DAILY_USD_LIMIT', 'SOLUTION_DAILY_LIMIT', 'SOLUTION_DAILY_LIMIT_PER_IP', 'SOLUTION_MODEL', 'SOLUTION_EFFORT', 'SOLUTION_MAX_OUTPUT_TOKENS']) delete process.env[k];
 Object.assign(process.env, { OPENAI_API_KEY: 'test', OPENAI_BASE_URL: base + '/v1', GUMROAD_API: base + '/gumroad', COLLECTION_FILE: file, DAILY_USD_LIMIT: '25' });
 
 const { default: handler } = await import('../api/full-solution.js');
@@ -96,7 +96,10 @@ const info = async (headers) => (await call(handler, { method: 'GET', query: { i
 expect('without any setting a solution has its price: nothing is free by mistake', (await info()).access, 'paid');
 for (const v of ['Free', 'true', 'none', '']) { process.env.SOLUTION_ACCESS = v; expect('   also with SOLUTION_ACCESS=' + (v || '(empty)'), (await info()).access, 'paid'); }
 process.env.SOLUTION_ACCESS = 'free';
-expect('SOLUTION_ACCESS=free: everybody is served free', await info(), { access: 'free', price: '' });
+process.env.VERCEL_ENV = 'production';
+expect('the live server does not know SOLUTION_ACCESS=free at all', (await info()).access, 'paid');
+delete process.env.VERCEL_ENV;
+expect('SOLUTION_ACCESS=free, for tests on a developer\'s computer', await info(), { access: 'free', price: '' });
 let r = await ask({ equation: "dy/dx=2x y" });
 expect('an exercise of the collection comes back at once, however it is typed', [r.status, r.body.status, r.body.by, r.body.solution.notes, starts()], [200, 'done', 'collection', 'from the collection', 0]);
 r = await ask({ equation: "y' = 2xy, y(0) = 3" });
@@ -139,7 +142,14 @@ delete process.env.SOLUTION_ACCESS;
 Object.assign(process.env, { APP_TOKEN: 'the-phone-app', SOLUTION_PRICE: '$3' });
 const APP = { 'x-direction-field-app': 'the-phone-app' };
 expect('the page is told that it is paid, and the price', await info(), { access: 'paid', price: '$3' });
-expect('   the phone app is served free', await info(APP), { access: 'free', price: '' });
+// The phone app: free only while its trial period runs. The day is the day in Israel.
+const dayFromNow = (n) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date(Date.now() + n * 864e5));
+for (const [until, access, why] of [[undefined, 'paid', 'no last day is set'], ['', 'paid', 'it is empty'], ['soon', 'paid', 'it is no date'], ['2027-1-5', 'paid', 'it is written another way'],
+  [dayFromNow(-1), 'paid', 'the trial ended yesterday'], [dayFromNow(0), 'free', 'its last day is today'], [dayFromNow(30), 'free', 'it still runs']]) {
+  if (until === undefined) delete process.env.APP_FREE_UNTIL; else process.env.APP_FREE_UNTIL = until;
+  expect('   the phone app, ' + why + ': ' + access, (await info(APP)).access, access);
+  expect('      and the page, also in a phone\'s browser: paid', (await info({ 'user-agent': 'Mozilla/5.0 (Linux; Android 16) Mobile' })).access, 'paid');
+}
 expect('   another name is not', (await info({ 'x-direction-field-app': 'guess' })).access, 'paid');
 expect('before Gumroad is set: 503', (await ask({ equation: "y' = y" })).status, 503);
 process.env.GUMROAD_PRODUCT_ID = 'prod';
@@ -149,10 +159,12 @@ expect('no licence key: 402, and nothing is started', [r.status, r.body, starts(
 r = await ask({ equation: "y' = y" });
 expect('   also for a solution that is there already', r.status, 402);
 expect('   and for an exercise of the collection', (await ask({ exercise: 'ex2' })).status, 402);
-r = await ask({ exercise: 'ex1' });
-expect('   except the free examples', [r.status, r.body.by, 'free' in r.body], [200, 'collection', false]);
 r = await ask({ equation: "y' = x/y" }, APP);
-expect('the phone app gets everything free', [r.status, r.body.by], [200, 'collection']);
+expect('the phone app, during its trial, gets the same free', [r.status, r.body.by], [200, 'collection']);
+process.env.APP_FREE_UNTIL = dayFromNow(-1);
+r = await ask({ equation: "y' = x/y" }, APP);
+expect('   and after its trial it is asked to pay, also for what is there already', [r.status, r.body.error], [402, 'payment_required']);
+process.env.APP_FREE_UNTIL = dayFromNow(30);
 
 /* =================================================================== 3. a licence key is a ticket for one solution */
 r = await ask({ equation: "y' = y", licenceKey: 'NO-SUCH-KEY' });

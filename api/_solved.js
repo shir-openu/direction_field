@@ -64,7 +64,7 @@ export function nameOfQuestion(equation) {
   return name ? name.exact : '';
 }
 
-const answer = (e) => ({ status: 'done', id: 'pool:' + e.id, by: 'collection', second: null, model: '', effort: '', solution: e.solution, equation: e.equation, free: e.free === true });
+const answer = (e) => ({ status: 'done', id: 'pool:' + e.id, by: 'collection', second: null, model: '', effort: '', solution: e.solution, equation: e.equation });
 
 // The solution of an exercise of the collection, by its number in the list.
 export async function fromCollection(id) {
