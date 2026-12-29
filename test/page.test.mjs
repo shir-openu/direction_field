@@ -978,10 +978,10 @@ cases.push(async () => {
     return {openMs:Math.round(performance.now()-start),titles:sections.map(s=>s.querySelector('h3').textContent),
       counts:sections.map(s=>s.querySelectorAll('.ex-row').length),chips:[...document.querySelectorAll('.ex-filters [role=group]')].map(s=>s.getAttribute('aria-label')),
       overflow:document.documentElement.scrollWidth-document.documentElement.clientWidth,
-      clipped:[...sections[1].querySelectorAll('.ex-math')].filter(n=>n.scrollWidth-n.clientWidth>1).length};
+      clipped:sections.flatMap(s=>[...s.querySelectorAll('.ex-math')]).filter(n=>n.scrollWidth-n.clientWidth>1).length};
   });
   expect('32 both labeled row and filter groups at 360 pixels',layout,v=>v.counts.join()===[LIST.length-higher.length,higher.length].join() && v.titles.join()==='First order,Second order and higher' && v.chips.join()===v.titles.join());
-  expect('32 all formulas are typeset without page overflow or higher-row clipping',[await listed(page),layout],([s,l])=>s.math===LIST.length && s.bad===0 && l.overflow===0 && l.clipped===0);
+  expect('32 all formulas are typeset without page overflow or clipped rows',[await listed(page),layout],([s,l])=>s.math===LIST.length && s.bad===0 && l.overflow===0 && l.clipped===0);
   await page.screenshot({path:path.join(SHOTS,'order_07_list_first_360.png')});
   const times=await page.evaluate(()=>{
     const input=document.getElementById('exerciseSearch'), times=[];
@@ -1019,7 +1019,7 @@ cases.push(async () => {
   const seen=await listed(page);
   expect('33 the actual bundled index typesets each approved row', [seen.all,seen.math,seen.bad],v=>v.join()===[LIST.length,LIST.length,0].join());
   await page.screenshot({path:path.join(SHOTS,'order_10_all_360.png')});
-  for(const name of ['Lagrange','Solvable for p','Solvable for x','Solvable for y','Riccati','Integrating factor (x)','Integrating factor (y)','Integrating factor (xy)','Shifted argument','Clairaut']){
+  for(const name of ['Lagrange','Solvable for p','Solvable for x','Solvable for y','Riccati','Integrating factor (x)','Integrating factor (y)','Integrating factor (xy)',"y'=f(ax+by+c)",'Clairaut']){
     expect('33 first-order filter '+name,await kind(page,name),LIST.filter(r=>r.kinds.includes(name)).length);
   }
   await page.evaluate(()=>document.querySelector('.ex-kinds button.on:not(:first-child)')?.scrollIntoView({block:'nearest',inline:'center'}));
