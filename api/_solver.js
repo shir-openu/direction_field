@@ -112,9 +112,10 @@ export function tidy(solution, equation) {
   if (order > 1) {
     letters.push('sech', 'csch');
     const names = Array.from({ length: order }, (_, i) => 'C' + (i + 1));
-    solution.general_solution = { y_of_x_and_C: formulaOrNull(gs.y_of_x_and_C, letters.concat(names)) };
+    const variables = letters.concat(names);
+    solution.general_solution = { y_of_x_and_C: formulaOrNull(gs.y_of_x_and_C, variables) };
     const p = solution.particular_solution;
-    solution.particular_solution = p ? { latex: String(p.latex || ''), y_of_x: formulaOrNull(p.y_of_x, letters) } : null;
+    solution.particular_solution = p ? { latex: String(p.latex || ''), y_of_x: formulaOrNull(p.y_of_x, variables) } : null;
   } else solution.general_solution = {
     C_of_x_and_y: formulaOrNull(gs.C_of_x_and_y, letters),
     y_of_x_and_C: formulaOrNull(gs.y_of_x_and_C, letters),

@@ -352,15 +352,16 @@
     }
     try {
       const formula = solution.general_solution.y_of_x_and_C;
-      const general = parseFormula(formula, ['x', ...names, ...params]);
+      const variables = ['x', ...names, ...params];
+      const general = parseFormula(formula, variables);
       out.formulas.y = formula;
-      const special = [];
-      if (solution.particular_solution?.y_of_x) {
-        special.push({ name: 'The particular solution', tree: parseFormula(solution.particular_solution.y_of_x, ['x', ...params]) });
-      } else if (ode.conditions.length || solution.particular_solution) return stop('The particular solution needs an explicit formula');
+      const conditioned = solution.particular_solution?.y_of_x;
+      const particular = conditioned ? parseFormula(conditioned, variables) : null;
+      if (!particular && (ode.conditions.length || solution.particular_solution)) return stop('The particular solution needs an explicit formula');
+      const singularTrees = [];
       for (const branch of solution.singular_solutions || []) {
         if (!branch?.y_of_x) return stop('A singular solution has no explicit formula to differentiate');
-        special.push({ name: 'A singular solution', tree: parseFormula(branch.y_of_x, ['x', ...params]) });
+        singularTrees.push(parseFormula(branch.y_of_x, ['x', ...params]));
       }
       const vectors = Array.from({ length: 4 }, (_, i) => Object.fromEntries(names.map((name, j) =>
         [name, Math.sin((i+1.25)*(j+1.7)) + (i-1.5)*0.23])));
@@ -393,6 +394,12 @@
           const valid = checkValues(x, jet, 'The general solution');
           if (out.status === 'mismatch') return out;
           defined = defined && valid;
+          // Dependent boundary equations can leave an integration constant free.
+          if (particular) {
+            const satisfies = checkValues(x, derivatives(particular, env), 'The particular solution');
+            if (out.status === 'mismatch') return out;
+            defined = defined && satisfies;
+          }
           if (valid && out.wronskianAt === null && independent(names.map(c => evaluate(general, env, c).c))) out.wronskianAt = x;
           if (valid && !constrainsHighest) {
             // Try other values for the highest derivative itself. When a parameter
@@ -405,8 +412,8 @@
             }
           }
         }
-        for (const s of special) {
-          const valid = checkValues(x, derivatives(s.tree, { ...ode.constants, x }), s.name);
+        for (const tree of singularTrees) {
+          const valid = checkValues(x, derivatives(tree, { ...ode.constants, x }), 'A singular solution');
           if (out.status === 'mismatch') return out;
           defined = defined && valid;
         }
@@ -418,14 +425,16 @@
       if (out.wronskianAt === null) return stop('The Wronskian did not establish independence of all ' + n + ' constants');
       if (!constrainsHighest) return stop('The equation did not constrain the highest derivative on the tested family');
       for (const c of ode.conditions) {
-        const values = derivatives(special[0].tree, { ...ode.constants, x: c.x }), actual = values[c.d];
-        if (!finite(actual)) return stop('The particular solution is undefined at a typed condition', c.x);
-        if (Math.abs(actual-c.value) > 1e-8*Math.max(1, Math.abs(actual), Math.abs(c.value))) {
-          return stop('The particular solution fails the condition on derivative ' + c.d, c.x, true);
+        for (const vector of vectors) {
+          const values = derivatives(particular, { ...ode.constants, ...vector, x: c.x }), actual = values[c.d];
+          if (!finite(actual)) return stop('The particular solution is undefined at a typed condition', c.x);
+          if (Math.abs(actual-c.value) > 1e-8*Math.max(1, Math.abs(actual), Math.abs(c.value))) {
+            return stop('The particular solution fails the condition on derivative ' + c.d, c.x, true);
+          }
+          // At a regular endpoint, a contradictory ODE value also counts.
+          checkValues(c.x, values, 'The particular solution');
+          if (out.status === 'mismatch') return out;
         }
-        // At a regular endpoint, a contradictory ODE value also counts.
-        checkValues(c.x, values, 'The particular solution');
-        if (out.status === 'mismatch') return out;
         out.conditionsChecked++;
       }
       out.status = 'verified';

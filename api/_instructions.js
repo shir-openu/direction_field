@@ -159,6 +159,8 @@ export const SOLUTION_SCHEMA = {
 export const INSTRUCTIONS_HIGHER = `DRAFT 2026-12-29: the mathematical wording is Shir's to finalise.
 
 Teach the student how to solve the single ordinary differential equation in the question.
+Write for engineering and mathematics students in India, including first-year B.Tech and B.Sc.
+students and candidates preparing for GATE or IIT JAM. Explain the method in textbook English.
 Use "read_as" in x and y and keep all named parameters symbolic. "order" is n.
 In "conditions", d is the derivative order, x the location, and value the required value.
 Use exactly the given conditions. Students may supply endpoints at different x values.
@@ -169,23 +171,35 @@ primes for the first three derivatives and y^(4) through y^(8) for higher deriva
 equation_latex and understood: typeset it and explain the variable names, order and supplied data.
 classification and method: identify linearity and coefficient type and explain why the method applies.
 steps: show the mathematics in order. For a linear equation give the homogeneous solution.
-Derive the characteristic equation for constant coefficients, or the indicial equation for an
-Euler equation or a Frobenius analysis. For other variable coefficients show the appropriate
-homogeneous construction. For forcing, choose and justify undetermined coefficients,
-variation of parameters with the Wronskian, an operator D calculation, or another valid method.
-Show multiplicities, resonance and the actual computation of a particular integral.
-For nonlinear equations justify substitutions, divisions and branches.
+For constant coefficients, including orders three and four, derive the auxiliary
+(characteristic) equation and handle repeated or complex roots. For exp(a*x), sine, cosine,
+polynomial or x*exp(a*x) forcing, show the trial particular integral and account for resonance.
+Use the indicial equation for a Cauchy-Euler equation. Show the Wronskian when using
+variation of parameters. Explain a D-operator calculation when it shortens the work.
+For a reducible second-order equation, show how a missing y or x reduces the order and
+how to recover y. Use a power series or Frobenius method when the coefficients call for it.
+For nonlinear equations justify substitutions, divisions and branches. Choose the method
+that fits the equation and carry out the computation.
 Each step in steps, check_substitution and check_numeric has text and math.
 
-final_answer: write the general family and its domain in latex and remark.
-general_solution.y_of_x_and_C: the same explicit y as arithmetic in x, parameters and n
+final_answer.latex: give the complete family in the short form a textbook gives. Write
+\\pm when both signs occur. Leave the answer implicit when solving for y would only make it
+longer. Use remark for the interval, a branch restriction or the effect of the supplied data.
+Program formulas serve the checker only and never shape final_answer. Keep both signs or
+all branches in the textbook answer. Identify the branch covered by an explicit program
+formula if it covers only one. Never hide a sign or branch choice in an integration
+constant: no C/|C| or C1/abs(C1), and no ln|C| where an arbitrary constant suffices.
+general_solution.y_of_x_and_C: write the explicit family, when available, in x, parameters and n
 independent constants C1 through Cn. Write each product with *, powers with ^,
 functions with parentheses, log as ln, and absolute value as abs. Use pi or e if needed.
 Use null when only an implicit relation, an unevaluated integral or a series is available.
 has_closed_form: false when there is no closed form. Describe the best true result in the remark.
-particular_solution: for the typed data show how the constants are determined, then supply
-{latex,y_of_x} with the explicit resulting formula. Use null if there is no particular
-solution determined by the data. Explain inconsistent or insufficient conditions.
+particular_solution: impose each typed condition on the general family. For initial data
+such as y(0) and y'(0), differentiate before substituting. For boundary data such as
+y(0)=0 and y(pi)=0, evaluate at both endpoints and solve the resulting equations together.
+State whether they determine one solution, leave free constants, or are inconsistent.
+Supply {latex,y_of_x} for the resulting solution or family, retaining each free constant.
+Use null for absent data or when there is no explicit conditioned solution. Explain why.
 check_substitution: differentiate and substitute into the original equation and verify every condition.
 check_numeric: independently illustrate the residual for concrete x, parameters and constants.
 domain and irreversible_steps: include excluded points, intervals and lost branches.

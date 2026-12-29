@@ -1,4 +1,8 @@
 // Worked by hand. The two expressions in each row are a family and a counterexample.
+export const zeroEndpoints = ["y'' = -2, y(0)=0, y(pi)=0",
+  'C1+C2*x-x^2', 'C1+C2*x+x^2', 'x*(pi-x)'];
+export const resonantEndpoints = ["y'' + y = 0, y(0)=0, y(pi)=0",
+  'C1*cos(x)+C2*sin(x)', 'C1*cos(2*x)+C2*sin(2*x)', 'C2*sin(x)'];
 export const cases = [
   ["y'' - 5y' + 6y = e^(2x)",
     '(C1-x)*exp(2*x)+C2*exp(3*x)', 'C1*exp(2*x)+C2*exp(3*x)+x*exp(2*x)'],
@@ -26,6 +30,7 @@ export const cases = [
     'sin(x)+(x*sin(x)-x^2*cos(x))/4'],
   ["y'' + 4y = 0, y(0)=0, y(pi/4)=1", 'C1*cos(2*x)+C2*sin(2*x)', 'C1*cos(x)+C2*sin(x)', 'sin(2*x)'],
   ["x y'' + y' = 0", 'C1+C2*ln(abs(x))', 'C1+C2*x'],
+  zeroEndpoints, resonantEndpoints,
 ];
 
 export const family = (formula, particular) => ({

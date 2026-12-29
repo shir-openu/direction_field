@@ -3,7 +3,7 @@
 // passes everything is worse than none. Every case below names what it must say.
 import '../solution-check.js';
 import '../equation-reader.js';
-import { cases, family } from './higher-cases.mjs';
+import { cases, family, zeroEndpoints, resonantEndpoints } from './higher-cases.mjs';
 
 const { compile, verify } = globalThis.DFCheck;
 let failed = 0;
@@ -182,6 +182,13 @@ for (const f of ['0', 'C1*cos(x)', '(C1+C2)*cos(x)', 'exp(C1*C2)*sin(x)']) {
 }
 expect('condition can fail even when ODE holds', higher(cases[13][0], cases[13][1], '2*sin(2*x)').x, Math.PI/4);
 expect('the derivative condition is checked', higher(cases[12][0], cases[12][1], cases[12][3] + '+sin(x)').status, 'mismatch');
+for (const [eq, general, , conditioned] of [zeroEndpoints, resonantEndpoints]) {
+  expect(eq + ' checks both endpoints', higher(eq, general, conditioned).conditionsChecked, 2);
+}
+const missedEndpoint = higher(zeroEndpoints[0], zeroEndpoints[1], '-x^2');
+expect('a valid ODE solution can miss the endpoint at pi', missedEndpoint.status === 'mismatch' && missedEndpoint.x === Math.PI, true);
+expect('the free boundary constant must respect the first endpoint', higher(resonantEndpoints[0], resonantEndpoints[1], 'C2*cos(x)').x, 0);
+expect('a family cannot meet inconsistent endpoint data', higher(resonantEndpoints[0].replace('y(pi)=0','y(pi)=1'), resonantEndpoints[1], resonantEndpoints[3]).x, Math.PI);
 expect('particular must also solve the ODE', higher(cases[13][0], cases[13][1], '4*x/pi+x*(x-pi/4)').status, 'mismatch');
 expect('typed conditions need a particular', higher(cases[13][0], cases[13][1]).status, 'unverified');
 expect('unevaluated integral', higher(cases[0][0], 'integral(x)').status, 'unverified');
