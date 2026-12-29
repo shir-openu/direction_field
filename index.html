@@ -2074,7 +2074,7 @@
       }
 
       (Array.isArray(s.singular_solutions) ? s.singular_solutions : []).forEach((sing, i) => {
-        const sb = box(root, 'sol-sing', 'Singular solution');
+        const sb = box(root, 'sol-sing', check.order > 1 ? 'Additional solution' : 'Singular solution');
         if (sing.latex) sb.appendChild(mathInto(node('div', 'sol-math'), sing.latex, true));
         if (sing.explanation) sb.appendChild(rich(node('div', 'sol-step'), sing.explanation));
         const c = check.singular[i];

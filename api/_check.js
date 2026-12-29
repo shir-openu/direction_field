@@ -79,6 +79,7 @@ export function checkOnServer(equation, solution, points) {
     v = verify(ode, solution, [], view);
     return { order: ode.order, status: v.status, why: note + v.why, right: v.samples, wrong: v.status === 'mismatch' ? 1 : 0,
       choices: v.choices, wronskianAt: v.wronskianAt, conditionsChecked: v.conditionsChecked,
+      ...(v.conditionCase !== undefined && { conditionCase:v.conditionCase }),
       ...(v.howMany && {howMany:v.howMany, conditionRank:v.conditionRank, augmentedRank:v.augmentedRank}),
       ...(v.series && {series:v.series}),
       ...(v.x !== undefined && { x: v.x }) };

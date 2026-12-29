@@ -5,6 +5,7 @@ import '../solution-check.js';
 import '../equation-reader.js';
 import { cases, family, zeroEndpoints, resonantEndpoints } from './higher-cases.mjs';
 import {ordinaryAiry,legendre,frobenius,besselHalf,seriesAnswer} from './series-cases.mjs';
+import {readFileSync} from 'node:fs';
 
 const { compile, verify } = globalThis.DFCheck;
 let failed = 0;
@@ -291,5 +292,37 @@ for (let n = 5; n <= 8; n++) {
   expect('order ' + n + ' Taylor and full rank', higher('y^(' + n + ')=0', f).status, 'verified');
   expect('order ' + n + ' wrong highest derivative', higher('y^(' + n + ')=0', f + '+x^' + n).status, 'mismatch');
 }
+// Only the calculator fields below are amended by hand. The source fixtures
+// retain the worked answers, as delivered, for the fields this checker uses.
+const [saved42,saved44]=JSON.parse(readFileSync(new URL('./fixture_nonlinear_cases.json',import.meta.url),'utf8'));
+const checkCases=(record,solution,data='',part)=>verify(DFRead.read(record.equation+data),
+  {...solution,particular_solution:part?{how_many:'one',latex:'',y_of_x:part}:null},[],view);
+const branch=(formula,label)=>({latex:label,y_of_x:formula,explanation:'Another case of the family.'});
+const fixed42={...saved42.solution,singular_solutions:saved42.solution.singular_solutions.map(s=>({...s,y_of_x:'C1'}))};
+expect('42 original missing constant family',checkCases(saved42,saved42.solution).status,'unverified');
+const c42=checkCases(saved42,fixed42);
+expect('42 constant family checked with multiple constants',c42.status==='verified' && c42.singular[0].choices>=3,true);
+expect('42 the constant IVP selects the constant case',checkCases(saved42,fixed42,",y(0)=5,y'(0)=0",'5').conditionCase,1);
+expect('42 an incorrect branch is caught away from its zero constant',checkCases(saved42,{...fixed42,singular_solutions:[branch('C1*x','')]}).status,'mismatch');
+expect('42 a restricted real parameter is tested for three usable assignments',checkCases(saved42,{...fixed42,singular_solutions:[branch('sqrt(C1)','')]}).status,'verified');
+expect('42 one usable assignment cannot verify a parameterized branch',checkCases(saved42,{...fixed42,singular_solutions:[branch('sqrt(0.005-(C1-0.36)^2)','')]}).status,'unverified');
+const tangent='C1*tan(2*C1*x+C2)', rational='C1/(1-2*C1*x)';
+// The exponential quotient includes both tanh and coth trajectories and equilibria.
+const hyperbolic='C1*(1+C2*exp(4*C1*x))/(1-C2*exp(4*C1*x))';
+const fixed44={...saved44.solution,general_solution:{...saved44.solution.general_solution,y_of_x_and_C:tangent},
+  singular_solutions:[branch(rational,'K=0'),branch(hyperbolic,'K<0')]};
+expect('44 original printed cases have only one calculator formula',checkCases(saved44,saved44.solution).status,'unverified');
+expect('44 reparameterized real cases',checkCases(saved44,fixed44).status,'verified');
+for(const [label,data,formula,index] of [
+  ['tangent',",y(0)=0,y'(0)=2",'tan(2*x)',0],['rational',",y(0)=1,y'(0)=2",'1/(1-2*x)',1],
+  ['tanh',",y(0)=0,y'(0)=-2",'-tanh(2*x)',2],
+  ['outside the equilibria',",y(0)=2,y'(0)=6",'(3+exp(4*x))/(3-exp(4*x))',2]]) {
+  const checked=checkCases(saved44,fixed44,data,formula);
+  expect('44 '+label+' satisfies the typed conditions',checked.status,'verified');
+  expect('44 '+label+' selects exactly its own case',checked.conditionCase,index);
+}
+expect('44 wrong hyperbolic sign is refused',checkCases(saved44,{...fixed44,singular_solutions:[fixed44.singular_solutions[0],branch('C1*tanh(2*C1*x+C2)','')]}).status,'mismatch');
+expect('44 a repeated matching case cannot verify one case',checkCases(saved44,{...fixed44,singular_solutions:[...fixed44.singular_solutions,branch('0+'+tangent,'')]},",y(0)=0,y'(0)=2",'tan(2*x)').status,'unverified');
+expect('44 one condition alone cannot select a unique solution',checkCases(saved44,fixed44,',y(0)=0','tan(2*x)').status,'unverified');
 console.log(failed ? '\nFAILED: ' + failed : '\nALL PASS');
 process.exit(failed ? 1 : 0);

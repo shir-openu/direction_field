@@ -418,6 +418,75 @@
     return matrixRank(names.map((_,i) => cols.map((col,j) => col[i]/scales[j])));
   }
 
+  // Fit the actual typed derivative values using their analytic partial derivatives
+  // with respect to the integration constants. Scale the columns before elimination.
+  function caseStep(rows, residuals) {
+    const count=rows[0].length;
+    const scales=Array.from({length:count},(_,j)=>Math.hypot(...rows.map(row=>row[j])));
+    if (scales.some(s=>!finite(s) || !s)) return null;
+    const cols=scales.map((s,j)=>rows.map(row=>row[j]/s));
+    const dot=(a,b)=>a.reduce((sum,v,k)=>sum+v*b[k],0);
+    const matrix=cols.map(col=>[...cols.map(other=>dot(col,other)),-dot(col,residuals)]);
+    for (let j=0;j<count;j++) {
+      let p=j;
+      for (let i=j+1;i<count;i++) if (Math.abs(matrix[i][j])>Math.abs(matrix[p][j])) p=i;
+      if (Math.abs(matrix[p][j])<1e-12) return null;
+      [matrix[p],matrix[j]]=[matrix[j],matrix[p]];
+      for (let i=j+1;i<count;i++) {
+        const ratio=matrix[i][j]/matrix[j][j];
+        for (let k=j+1;k<=count;k++) matrix[i][k]-=ratio*matrix[j][k];
+      }
+    }
+    const step=Array(count).fill(0);
+    for (let j=count-1;j>=0;j--) {
+      let rhs=matrix[j][count];
+      for (let k=j+1;k<count;k++) rhs-=matrix[j][k]*step[k];
+      step[j]=rhs/matrix[j][j];
+    }
+    return step.map((v,j)=>v/scales[j]);
+  }
+
+  function caseWitness(tree,ode,names,factorial,seeds) {
+    const active=names.filter(name=>constantDegree(tree,[name])!==0);
+    const evaluate=taylor(ode.order,true);
+    function at(values,withJacobian) {
+      const env={...ode.constants,...Object.fromEntries(active.map((c,j)=>[c,values[j]]))};
+      const residual=[], rows=[];
+      for (const {d,x,value} of ode.conditions) {
+        env.x=x;
+        const scale=Math.max(1,Math.abs(value));
+        residual.push((evaluate(tree,env).v[d]*factorial[d]-value)/scale);
+        if (withJacobian) rows.push(active.map(c=>(evaluate(tree,env,c).c?.[d] ?? 0)*factorial[d]/scale));
+      }
+      return {env,residual,rows,size:Math.max(...residual.map(Math.abs))};
+    }
+    if (!active.length) {
+      const data=at([],false);
+      return data.size<=64*Number.EPSILON ? data.env : null;
+    }
+    const tried=new Set();
+    for (const seed of seeds) {
+      let values=active.map(c=>seed[c]);
+      if (tried.has(values.join('|'))) continue;
+      tried.add(values.join('|'));
+      for (let i=0;i<32;i++) {
+        const {env,residual,rows,size}=at(values,true);
+        if (!finite(size)) break;
+        if (size===0) return env;
+        const step=caseStep(rows,residual);
+        if (!step || !step.every(finite)) break;
+        if (size<=64*Number.EPSILON && step.every((v,j)=>Math.abs(v)<=1e-9*(1+Math.abs(values[j])))) return env;
+        let improved=false;
+        for (let fraction=1;fraction>=1/64;fraction/=2) {
+          const next=values.map((v,j)=>v+fraction*step[j]);
+          if (at(next,false).size<size) { values=next; improved=true; break; }
+        }
+        if (!improved) break;
+      }
+    }
+    return null;
+  }
+
   // Finite sums of a*z^p*log(|z|)^l, z=x-about. Keep the magnitude of the
   // contributions to each coefficient so cancellation has its own roundoff scale.
   function addTerm(poly, p, l, a) {
@@ -661,17 +730,26 @@
       const singularTrees = [];
       for (const branch of solution.singular_solutions || []) {
         if (!branch?.y_of_x) return stop('A singular solution has no explicit formula to differentiate');
-        singularTrees.push(parseFormula(branch.y_of_x, ['x', ...params]));
+        singularTrees.push(parseFormula(branch.y_of_x, variables));
+      }
+      // If the written answer explicitly splits on integration constants, each of
+      // those cases needs a program formula. Parameter regimes of a linear ODE
+      // are handled separately at the parameter values supplied to the checker.
+      const displayedCases=/\\begin\{cases\}([\s\S]*?)\\end\{cases\}/.exec(solution.final_answer?.latex || '');
+      if (!ode.linearCoefficients && displayedCases) {
+        const caseRows=displayedCases[1].split(/\\\\(?:\[[^\]]*\])?/).filter(row=>/&[^&]*C_?\{?\d/.test(row));
+        if (caseRows.length>1+singularTrees.length) return stop('The written family lists more integration-constant cases than there are program formulas');
       }
       const vectors = Array.from({ length: 4 }, (_, i) => Object.fromEntries(names.map((name, j) =>
         [name, Math.sin((i+1.25)*(j+1.7)) + (i-1.5)*0.23])));
       const factorial = [1];
       for (let i = 1; i <= n; i++) factorial.push(i * factorial[i-1]);
       function derivatives(tree, env) { return evaluate(tree, env).v.map((v, i) => v * factorial[i]); }
-      function checkValues(x, values, what) {
+      function checkValues(x, values, what, stats) {
         if (!values.every(finite)) return false;
         const { residual, scale } = ode.residualTerms(x, values);
         if (!finite(residual) || !finite(scale)) return false;
+        if (stats) stats.maxResidual = Math.max(stats.maxResidual, Math.abs(residual));
         if (residual !== 0 && Math.abs(residual) >= 1e-8 * scale) {
           stop(what + ' leaves residual ' + Number(residual.toPrecision(6)), x, true);
           return false;
@@ -685,58 +763,71 @@
         candidates.add(x); candidates.add(-x); candidates.add(lo + (hi-lo)*(i+0.41)/64);
         for (const c of ode.conditions) { candidates.add(c.x + x); candidates.add(c.x - x); }
       }
-      function checkClosed() {
-        let constrainsHighest = false;
-        for (const x of candidates) {
-          let defined = true;
-          for (const vector of vectors) {
-            const env = { ...ode.constants, ...vector, x };
-            const jet = derivatives(general, env);
-            const valid = checkValues(x, jet, 'The general solution');
-            if (out.status === 'mismatch') return out;
-            defined = defined && valid;
-            // Dependent boundary equations can leave an integration constant free.
-            if (particular) {
-              const satisfies = checkValues(x, derivatives(particular, env), 'The particular solution');
-              if (out.status === 'mismatch') return out;
-              defined = defined && satisfies;
+      // Each assignment is tested on its own real interval. One unusable assignment
+      // must neither invalidate the other cases nor hide a residual at a finite point.
+      const extraVectors=Array.from({length:24},(_,i)=>Object.fromEntries(names.map((name,j)=>{
+        const group=i%4, sign=group===0 ? 1 : group===1 ? -1 : (j+group)%2 ? 1 : -1;
+        return [name,sign*(.35+Math.floor(i/4)*.82+.17*j)];
+      })));
+      function checkCase(tree,label,primary=false) {
+        const active=names.filter(name=>constantDegree(tree,[name])!==0);
+        const assignments=active.length ? [...vectors,...extraVectors] : [{}];
+        const tried=new Set(), stats={choices:0,samples:Infinity,maxResidual:0};
+        let constrainsHighest=false;
+        for (const vector of assignments) {
+          const key=active.map(name=>vector[name]).join('|');
+          if (tried.has(key)) continue;
+          tried.add(key);
+          let samples=0;
+          for (const x of candidates) {
+            const env={...ode.constants,...vector,x}, jet=derivatives(tree,env);
+            if (!checkValues(x,jet,label,stats)) {
+              if (out.status==='mismatch') return {problem:out};
+              continue;
             }
-            if (valid && out.wronskianAt === null && independent(names.map(c => evaluate(general, env, c).c))) out.wronskianAt = x;
-            if (valid && !constrainsHighest) {
-              // Try other values for the highest derivative itself. When a parameter
-              // annuls the equation, even a full-rank arbitrary family would pass.
-              for (const delta of [1.25, -0.75]) {
-                const other = jet.slice();
-                other[n] += delta * (1 + Math.abs(jet[n]));
-                const r = ode.residualTerms(x, other);
-                if (finite(r.residual) && finite(r.scale) && Math.abs(r.residual) > 1e-8 * r.scale) { constrainsHighest = true; break; }
+            samples++;
+            if (primary && out.wronskianAt===null && independent(names.map(c=>evaluate(tree,env,c).c))) out.wronskianAt=x;
+            if (primary && !constrainsHighest) {
+              for (const delta of [1.25,-.75]) {
+                const other=jet.slice();
+                other[n]+=delta*(1+Math.abs(jet[n]));
+                const r=ode.residualTerms(x,other);
+                if (finite(r.residual) && finite(r.scale) && Math.abs(r.residual)>1e-8*r.scale) { constrainsHighest=true; break; }
               }
             }
+            if (samples>=12 && (!primary || out.wronskianAt!==null && constrainsHighest)) break;
           }
-          for (const tree of singularTrees) {
-            const valid = checkValues(x, derivatives(tree, { ...ode.constants, x }), 'A singular solution');
-            if (out.status === 'mismatch') return out;
-            defined = defined && valid;
+          if (samples>=12) {
+            stats.choices++;
+            stats.samples=Math.min(stats.samples,samples);
           }
-          if (defined) out.samples++;
-          if (out.samples >= 12 && out.wronskianAt !== null && constrainsHighest) break;
+          if (stats.choices>=4 && (!primary || out.wronskianAt!==null && constrainsHighest)) break;
         }
-        out.choices = vectors.length;
-        if (out.samples < 12) return stop('The formulas are defined at too few shared test points');
-        if (out.wronskianAt === null) return stop('The Wronskian did not establish independence of all ' + n + ' constants');
-        if (!constrainsHighest) return stop('The equation did not constrain the highest derivative on the tested family');
-        return null;
+        if (stats.choices<(active.length ? 3 : 1)) return {problem:stop(label+' has too few usable constant assignments or real sample points')};
+        if (primary) {
+          if (out.wronskianAt===null) return {problem:stop('The Wronskian did not establish independence of all '+n+' constants')};
+          if (!constrainsHighest) return {problem:stop('The equation did not constrain the highest derivative on the tested family')};
+          out.choices=stats.choices; out.samples=stats.samples;
+        }
+        return stats;
       }
-      const problem=series == null ? checkClosed() : checkSeries(ode,series,general,particular,names,vectors,evaluate,derivatives,out,stop);
-      if (problem) return problem;
-      if (series != null) for (const tree of singularTrees) {
-        let good=0;
-        for (const x of candidates) {
-          if (checkValues(x,derivatives(tree,{...ode.constants,x}),'A singular solution')) good++;
-          if (out.status==='mismatch') return out;
-          if (good>=12) break;
+      if (series == null) {
+        for (const [tree,label] of [[general,'The general solution'],[particular,'The particular solution']]) {
+          if (!tree) continue;
+          const result=checkCase(tree,label,tree===general);
+          if (result.problem) return result.problem;
         }
-        if (good<12) return stop('The singular solution was defined at too few points');
+      } else {
+        const problem=checkSeries(ode,series,general,particular,names,vectors,evaluate,derivatives,out,stop);
+        if (problem) return problem;
+      }
+      for (const [index,tree] of singularTrees.entries()) {
+        const result=checkCase(tree,'Additional solution '+(index+1));
+        if (result.problem) {
+          out.singular.push({index,verdict:out.status==='mismatch' ? 'bad':'unknown',why:out.why});
+          return result.problem;
+        }
+        out.singular.push({index,verdict:'ok',...result});
       }
       // The number of solutions is counted by ranks, which needs a linear equation and a family linear in its
       // constants. Without that, one explicit solution without free constants is still checked by substitution
@@ -764,6 +855,66 @@
           if (out.status === 'mismatch') return out;
         }
         out.conditionsChecked++;
+      }
+      if (claim==='one' && singularTrees.length && particular) {
+        const sites=new Set(ode.conditions.map(c=>c.x));
+        const fullInitial=sites.size===1 && new Set(ode.conditions.map(c=>c.d)).size===n;
+        // A complete regular IVP has only one local trajectory through the
+        // prescribed jet. A failed parameter fit alone cannot give that fact.
+        let regularInitial=false;
+        if (fullInitial && ode.singleHighest) {
+          const x=ode.conditions[0].x, jet=derivatives(particular,{...ode.constants,x});
+          const markers=jet.map((_,d)=>'__jet'+d);
+          const env={...ode.constants,x,...Object.fromEntries(markers.map((v,d)=>[v,jet[d]]))};
+          const differential=taylor(1);
+          let leading=0, scale=0, smooth=jet.every(finite);
+          for (const [text,sign] of ode.residualExpressions()) {
+            const expr=parseFormula(text,['x',...params,...markers]);
+            for (const variable of ['x',...markers]) {
+              const term=differential(expr,env,variable);
+              const slope=term.c?.[0] ?? 0;
+              smooth=smooth && term.v.every(finite) && finite(slope);
+              if (variable===markers[n]) { leading+=sign*slope; scale+=Math.abs(slope); }
+            }
+          }
+          regularInitial=smooth && Math.abs(leading)>64*Number.EPSILON*scale;
+        }
+        const branches=[general,...singularTrees];
+        const numericSeeds=[0,1,-1,.5,-.5,...ode.conditions.map(c=>c.value)];
+        const seeds=numericSeeds.map(v=>Object.fromEntries(names.map(c=>[c,v])));
+        for (const c of names) for (const value of [1,-1]) seeds.push({...seeds[0],[c]:value});
+        seeds.push(...vectors,...extraVectors);
+        const matches=[];
+        for (const [i,tree] of branches.entries()) {
+          const affine=constantDegree(tree,names)<=1;
+          const ranks=affine && boundaryRanks(ode,tree,names,factorial);
+          if (ranks && ranks.count==='none') continue;
+          const witness=caseWitness(tree,ode,names,factorial,seeds);
+          // A failed local search cannot decide a nonlinear boundary-value problem.
+          if (!witness) {
+            if (affine || !regularInitial) return stop('Could not decide which case meets the conditions');
+            continue;
+          }
+          matches.push({i,tree,witness});
+          if (matches.length>1) return stop('More than one listed case meets the typed conditions');
+          if (!regularInitial && (!ranks || ranks.rank<names.filter(c=>constantDegree(tree,[c])!==0).length)) {
+            return stop('The conditions do not determine one solution in the matching case');
+          }
+        }
+        if (!matches.length) return stop('No listed case could be matched to the typed conditions');
+        const {i,tree,witness}=matches[0];
+        let points=0;
+        for (const x of candidates) {
+          const found=derivatives(tree,{...witness,x}), stated=derivatives(particular,{...ode.constants,x});
+          if (![...found,...stated].every(finite)) continue;
+          if (found.some((v,j)=>Math.abs(v-stated[j])>1e-8*Math.max(1,Math.abs(v),Math.abs(stated[j])))) {
+            return stop('The matching case disagrees with the stated particular solution',x,true);
+          }
+          if (++points>=12) break;
+        }
+        if (points<12) return stop('Too few real points to compare the matching case and particular solution');
+        out.conditionCase=i;
+        out.conditionReason=(i===0 ? 'The general formula' : 'Additional case '+i)+' matches all the typed conditions.';
       }
       if (ode.conditions.length && countable) {
         const ranks = boundaryRanks(ode,general,names,factorial);
