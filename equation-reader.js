@@ -852,7 +852,7 @@
     return NaN;
   }
 
-  function readHigher(input) {
+  function readHigher(input, detected) {
     const raw = String(input == null ? '' : input);
     if (/\\partial\b|\u2202/.test(raw)) fail('This page reads ordinary differential equations in one independent variable.');
     const s = clean(raw).replace(/[\u2034]/g, "'''").replace(/[\u2057]/g, "''''");
@@ -876,6 +876,7 @@
     }
     function mark(y, d, x) {
       if (!Number.isInteger(d) || d > 8 || d < 1) fail('This page reads derivatives of orders 1 through 8.');
+      detected.order = Math.max(detected.order, d);
       names(y, x);
       return ' @' + d + ' ';
     }
@@ -887,7 +888,10 @@
         return mark(y, +(n || 1), x);
       })
       .replace(/([A-Za-z])\s*('+)(?:\s*\(\s*([A-Za-z])\s*\))?/g, (_, y, primes, x) => mark(y, primes.length, x));
-    if (operator) names('y', 'x');
+    if (operator) {
+      names('y', 'x');
+      for (const m of main.matchAll(/D\s*\^\s*[\{(]?\s*([2-8])/g)) detected.order = Math.max(detected.order, +m[1]);
+    }
     const candidates = new Set(writtenOrder.map(m => m[1]));
     if (!dep && !operator && !hasHigher) {
       // With no derivative or equals sign, x^(2) is still an ordinary slope expression.
@@ -927,9 +931,14 @@
     const trees = sides.map(tokens => {
       // Keep the argument of the dependent function distinct from multiplication.
       for (let i = 0; i + 3 < tokens.length; i++) {
-        if (tokens[i].t !== 'id' || tokens[i + 1].t !== '(' || tokens[i + 2].n !== ind || tokens[i + 3].t !== ')') continue;
-        if (tokens[i].n === dep || tokens[i].n[0] === '@') tokens.splice(i + 1, 3);
-        else if (tokens[i].n !== ind) fail('This page reads one unknown function at a time.');
+        if (tokens[i].t !== 'id' || tokens[i + 1].t !== '(' || tokens[i + 2].t !== 'id') continue;
+        const arg = tokens[i + 2].n;
+        if (tokens[i + 3].t === ',') fail('This page reads one ordinary differential equation in one independent variable.');
+        if (tokens[i + 3].t !== ')' || arg !== ind && !/^[xyt]$/.test(arg)) continue;
+        if (tokens[i].n === dep || tokens[i].n[0] === '@') {
+          if (arg !== ind) fail('Use one independent variable for all the derivatives.');
+          tokens.splice(i + 1, 3);
+        } else if (tokens[i].n !== ind) fail('This page reads one unknown function at a time.');
       }
       const tree = parse(tokens, { [dep]: true });
       each(tree, k => {
@@ -941,7 +950,9 @@
           k.t = 'par'; constants[k.n] = Object.hasOwn(given, k.n) ? given[k.n] : 1;
         }
       });
-      return operator ? expandOperators(tree) : tree;
+      const expanded = operator ? expandOperators(tree) : tree;
+      each(expanded, k => { if (k.t === 'der') detected.order = Math.max(detected.order, k.d); });
+      return expanded;
     });
     const [L, R] = trees;
     let order = 0;
@@ -995,12 +1006,14 @@
   }
 
   function read(text) {
-    try { return readHigher(text) || build(text); }
+    const detected = { order: 1 };
+    try { return readHigher(text, detected) || build(text); }
     catch (e) {
       // Somebody else may be able to read what this program cannot - but only if it is an
       // equation: with an = or with a derivative in it.
       var equation = /=|['\u2019\u2032]|\bd\s?[a-zA-Z]\b|\\dot|\\prime/.test(String(text));
-      return { ok: false, error: e && e.reader ? e.message : 'I cannot read this equation.', unknown: equation && (!e || !e.reader || !!e.unknown) };
+      return { ok: false, error: e && e.reader ? e.message : 'I cannot read this equation.',
+        unknown: equation && (!e || !e.reader || !!e.unknown), ...(detected.order > 1 && { order: detected.order }) };
     }
   }
 

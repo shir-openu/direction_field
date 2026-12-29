@@ -25,7 +25,7 @@
 
 import { createHash } from 'node:crypto';
 import Anthropic from '@anthropic-ai/sdk';
-import { INSTRUCTIONS, REVIEW_INSTRUCTIONS, SOLUTION_SCHEMA } from './_instructions.js';
+import { solutionSpec, REVIEW_INSTRUCTIONS } from './_instructions.js';
 import { questionFor } from './_question.js';
 
 export const CLAUDE_MODEL = process.env.CLAUDE_MODEL || 'claude-opus-5-5';
@@ -42,15 +42,17 @@ function anthropic() {
   return new Anthropic({ timeout: 20000, maxRetries: 1 });
 }
 
-const AGENT = {
+function agentFor(order) {
+  const { instructions, schema } = solutionSpec(order);
+  return {
   model: { id: CLAUDE_MODEL, effort: CLAUDE_EFFORT },
-  system: INSTRUCTIONS + '\n\n' + REVIEW_INSTRUCTIONS,
+  system: instructions + '\n\n' + REVIEW_INSTRUCTIONS,
   tools: [
     {
       type: 'custom',
       name: 'submit_solution',
       description: 'Hands in a complete worked solution. The input is the JSON object described under "The fields", with every field present. Call it once, when the solution is finished and checked.',
-      input_schema: SOLUTION_SCHEMA,
+      input_schema: schema,
     },
     {
       type: 'custom',
@@ -64,20 +66,19 @@ const AGENT = {
       },
     },
   ],
-};
+  };
+}
 // The name carries a fingerprint of everything above. A change of model, effort, wording or
 // schema makes a new agent by itself; nobody has to remember to update one.
-const FINGERPRINT = createHash('sha256').update(JSON.stringify(AGENT)).digest('hex').slice(0, 12);
-const AGENT_NAME = 'Direction Field solver ' + FINGERPRINT;
 const ENVIRONMENT_NAME = 'direction-field';
 
 // Looked up once for as long as this server instance lives, created when missing. Two
 // instances that start at the same moment may both create one: harmless, they are alike.
-let place = null;
-async function findOrCreate(client) {
+const places = new Map();
+async function findOrCreate(client, spec, name) {
   let environment = null, agent = null;
   for await (const e of client.beta.environments.list()) if (e.name === ENVIRONMENT_NAME && !e.archived_at) { environment = e.id; break; }
-  for await (const a of client.beta.agents.list()) if (a.name === AGENT_NAME && !a.archived_at) { agent = a.id; break; }
+  for await (const a of client.beta.agents.list()) if (a.name === name && !a.archived_at) { agent = a.id; break; }
   if (!environment) {
     environment = (await client.beta.environments.create({
       name: ENVIRONMENT_NAME,
@@ -85,17 +86,20 @@ async function findOrCreate(client) {
       config: { type: 'cloud', networking: { type: 'limited' } },
     })).id;
   }
-  if (!agent) agent = (await client.beta.agents.create({ name: AGENT_NAME, ...AGENT })).id;
+  if (!agent) agent = (await client.beta.agents.create({ name, ...spec })).id;
   return { environment, agent };
 }
-function whereToWork(client) {
-  if (!place) place = findOrCreate(client).catch((e) => { place = null; throw e; });
-  return place;
+function whereToWork(client, order) {
+  const spec = agentFor(order);
+  const fingerprint = createHash('sha256').update(JSON.stringify(spec)).digest('hex').slice(0, 12);
+  const name = 'Direction Field solver ' + fingerprint;
+  if (!places.has(name)) places.set(name, findOrCreate(client, spec, name).catch(e => { places.delete(name); throw e; }));
+  return places.get(name);
 }
 
 async function start(input, task, day) {
   const client = anthropic();
-  const at = await whereToWork(client);
+  const at = await whereToWork(client, input.order);
   const session = await client.beta.sessions.create({
     agent: at.agent,
     environment_id: at.environment,

@@ -33,6 +33,9 @@ function anotherEquation(ode, solution) {
   const theirs = read(said);
   if (!theirs.ok) return '';                                   // said in a way this program cannot read: no evidence
   const a = ode.key(), b = theirs.key();
+  if (ode.order > 1 || theirs.order > 1) {
+    return a === b ? '' : 'The solution is for a different equation: ' + theirs.plain + '.';
+  }
   if (!a || !b || a === b || a[0] !== b[0]) return '';
   // Different keys: look at the numbers, so that a rounding in the last digit is not a reason.
   let differ = 0, same = 0;
@@ -47,7 +50,11 @@ function anotherEquation(ode, solution) {
 // { status: 'verified' | 'partly' | 'mismatch' | 'unverified', why } - why is in plain words,
 // for the one who is asked for a second opinion.
 export function checkOnServer(equation, solution, points) {
-  let ode = readOde(equation);
+  const typed = read(equation);
+  if (!typed.ok && typed.order > 1) {
+    return { order: typed.order, status: 'unverified', why: 'The checker could not independently read the typed higher-order equation.', right: 0, wrong: 0 };
+  }
+  let ode = typed.ok ? typed : null;
   let note = '';
   if (!ode && solution && solution.equation_as_program) {
     ode = readOde(solution.equation_as_program);
@@ -56,10 +63,15 @@ export function checkOnServer(equation, solution, points) {
   if (!ode) return { status: 'unverified', why: 'The checking program could not read the equation.' };
   if (!note) {
     const other = anotherEquation(ode, solution);
-    if (other) return { status: 'mismatch', why: other, right: 0, wrong: 1 };
+    if (other) return { status: 'mismatch', why: other, right: 0, wrong: 1, order: ode.order };
   }
   let v;
   const view = { xmin: -5, xmax: 5 };
+  if (ode.order > 1) {
+    v = verify(ode, solution, [], view);
+    return { order: ode.order, status: v.status, why: note + v.why, right: v.samples, wrong: v.status === 'mismatch' ? 1 : 0,
+      choices: v.choices, wronskianAt: v.wronskianAt, conditionsChecked: v.conditionsChecked, ...(v.x !== undefined && { x: v.x }) };
+  }
   try {
     v = verify(ode, solution, [...(points || []), ...MORE_POINTS], view);
     if (v.status === 'unverified') v = verify(ode, solution, [...(points || []), ...MORE_POINTS, ...OTHER_POINTS], view);

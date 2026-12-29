@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import vm from 'node:vm';
 import '../equation-reader.js';
+import { INSTRUCTIONS, SOLUTION_SCHEMA } from '../api/_instructions.js';
 
 const require = createRequire(import.meta.url);
 const { parse } = require('internal/deps/acorn/acorn/dist/acorn');
@@ -49,6 +50,11 @@ for (const file of files) {
 }
 
 const inputs = new Set(), counts = {};
+// access.test constructs its retry and quota equations from loop counters.
+// Include every iteration, even iterations normally skipped after a refusal.
+for (const k of [31, 32, 33, ...Array.from({ length: 40 }, (_, i) => 100+i)]) {
+  sources.tests.add("y' = " + k + 'y');
+}
 for (const [name, strings] of Object.entries(sources)) {
   let accepted = 0;
   for (const s of strings) if (old(s).ok) { inputs.add(s); accepted++; }
@@ -71,4 +77,8 @@ for (const text of inputs) {
     assert.ok(Object.is(b.slope(x, y), a.slope(x, y)), 'slope of ' + text + ' at ' + [x, y]); slopes++;
   }
 }
-console.log(JSON.stringify({ base, exerciseRows: exercises.length, counts, uniqueInputs: inputs.size, slopeComparisons: slopes, differences: 0 }));
+const reference = await import('data:text/javascript;base64,' + Buffer.from(original('api/_instructions.js')).toString('base64'));
+assert.equal(INSTRUCTIONS, reference.INSTRUCTIONS);
+assert.equal(JSON.stringify(SOLUTION_SCHEMA), JSON.stringify(reference.SOLUTION_SCHEMA));
+console.log(JSON.stringify({ base, exerciseRows: exercises.length, counts, uniqueInputs: inputs.size, slopeComparisons: slopes,
+  firstOrderPromptBytes: Buffer.byteLength(INSTRUCTIONS), firstOrderSchemaBytes: Buffer.byteLength(JSON.stringify(SOLUTION_SCHEMA)), differences: 0 }));

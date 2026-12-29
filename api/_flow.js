@@ -28,7 +28,7 @@
 
 import { startSolution, readSolution, stopSolution, solverConfigured, tidy, MAX_USD as ASTRA_MAX_USD } from './_solver.js';
 import { startClaudeSolution, startClaudeReview, readClaude, stopClaude, claudeConfigured, CLAUDE_MAX_USD } from './_claude.js';
-import { checkOnServer } from './_check.js';
+import { checkOnServer, readEquation } from './_check.js';
 import { today, readDay, changeDay, whyNot, roomFor } from './_ledger.js';
 import { keepSolved, keepRefused, nameOfQuestion } from './_solved.js';
 
@@ -224,8 +224,9 @@ async function lookAtClaude(astraId, claudeId, id) {
   if (second) {
     // Claude's word against Astra's: the numbers decide, where they can.
     if (first) {
-      const a = checkOnServer(question.equation, first.solution, question.points).status, c = checkOnServer(question.equation, second, question.points).status;
-      if (a === 'verified' && (c === 'mismatch' || c === 'partly')) {
+      const a = checkOnServer(question.equation, first.solution, question.points).status;
+      const c = checkOnServer(question.equation, second, question.points);
+      if (a === 'verified' && (c.status === 'mismatch' || c.status === 'partly' || c.order > 1 && c.status !== 'verified')) {
         say('solution', { by: 'astra', second: 'overruled by the numbers', ...facts });
         return finished({ status: 'done', id, solution: withoutSelf(first.solution), by: 'astra', second: { result: 'missing' }, model: first.model, effort: first.effort }, question, r.day, astraId);
       }
@@ -253,6 +254,7 @@ function failed(day, key) {
 // its own and agrees. No, when the numbers contradict it anywhere, whatever the models say, and
 // when nobody could check it.
 export function passed(payload, check) {
+  if (check.order > 1) return check.status === 'verified';
   const agreed = Boolean(payload.second) && payload.second.result !== 'missing';
   return check.status === 'verified' || (check.status === 'unverified' && agreed);
 }
@@ -263,7 +265,7 @@ async function finished(payload, question, day, key, check) {
   let c = check;
   if (!c) {
     try { c = checkOnServer(question.equation, payload.solution, question.points); }
-    catch (e) { complain('THE CHECK ITSELF FAILED', e); c = { status: 'unverified', why: 'The check could not run.' }; }
+    catch (e) { complain('THE CHECK ITSELF FAILED', e); c = { order: readEquation(question.equation).order, status: 'unverified', why: 'The check could not run.' }; }
   }
   if (passed(payload, c)) {
     try { if (question.equation) await keepSolved(question.equation, payload); }

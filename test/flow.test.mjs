@@ -339,6 +339,45 @@ expect('the ceiling in dollars holds BEFORE the money is spent: $5 allows three 
 expect('twelve at the same moment with four allowed: four are given, the others are stopped', [burst.given, burst.refused, burst.other, burst.solutions, burst.started - burst.cancelled], [4, 8, [], 4, 4]);
 expect('model, effort and ceilings of both can be changed in Vercel without touching the code', settings, ['gpt-6.3-astra', 'high', 9000, { id: 'claude-opus-5-6', effort: 'xhigh' }, '150']);
 
+const { cases: highCases, family } = await import('./higher-cases.mjs');
+const [highEq, formula, wrongFormula, particular] = highCases[13];
+const highGood = { ...GOOD, ...family(formula, particular), equation_as_program: "y''+4*y=0", equation_latex: "y''+4y=0" };
+openai.mode = claude.mode = 'ok';
+r = await ask(highEq, '7.0.0.1', [[0,9]]);
+astraHandsIn(r.body.id, highGood);
+expect('higher order: verified by substitution end to end', (await get(r.body.id)).solution?.particular_solution?.y_of_x, particular);
+r = await ask(highEq, '7.0.0.2');
+astraHandsIn(r.body.id, { ...highGood, general_solution: family(wrongFormula).general_solution });
+const review = await get(r.body.id);
+const spec = calls('POST', '/v1/agents').at(-1).body;
+expect('higher-order reviewer receives separate instructions and submission schema',
+  [review.stage, spec.system.startsWith('DRAFT 2026-12-29'), spec.tools[0].input_schema.required.includes('particular_solution')], ['claude_checks', true, true]);
+claudeHandsIn(review.id.split('~')[1], 'submit_solution', highGood);
+expect('corrected higher-order result survives the reviewer path', (await get(review.id)).by, 'claude');
+r = await ask(highEq, '7.0.0.3');
+astraHandsIn(r.body.id, { ...highGood, general_solution: { y_of_x_and_C: '(C1+C2)*cos(2*x)' } });
+const unverified = await get(r.body.id);
+claudeHandsIn(unverified.id.split('~')[1], 'approve_solution', { how_checked: 'Fixture approval.' });
+expect('agreement cannot release a rank-deficient higher-order answer', (await get(unverified.id)).status, 'failed');
+r = await ask(highEq, '7.0.0.5');
+astraHandsIn(r.body.id, { ...highGood, self_assessment: HARD.self_assessment });
+const rankReview = await get(r.body.id);
+claudeHandsIn(rankReview.id.split('~')[1], 'submit_solution', { ...highGood, general_solution: { y_of_x_and_C: '(C1+C2)*cos(2*x)' } });
+expect('a rank-deficient correction cannot displace a verified higher-order solution', (await get(rankReview.id)).by, 'astra');
+openai.mode = 'no tokens';
+r = await ask(highEq, '7.0.0.4', [[0,99]]);
+expect('higher-order stand-in solver receives only the typed conditions',
+  JSON.parse(calls('POST', '/v1/sessions').at(-1).body.initial_events[0].content[0].text).conditions.length, 2);
+claudeHandsIn(r.body.id.split('~')[1], 'submit_solution', highGood);
+expect('the stand-in can solve an order-two equation from scratch', (await get(r.body.id)).status, 'done');
+process.env.SOLUTIONS_KEPT = 'on';
+const { nameOfQuestion, keepSolved, findSolved } = await import('../api/_solved.js');
+await keepSolved("y''+4y=0", { status: 'done', id: 'fixture', solution: highGood });
+expect('the cached family cannot stand in for a boundary solution', await findSolved(highEq), null);
+const reordered = "d2y/dx2+4y=0, y(pi/4)=1, y(0)=0";
+expect('cache identity tolerates reordered boundary data', nameOfQuestion(reordered), nameOfQuestion(highEq));
+expect('different derivative data have their own cache key', nameOfQuestion(highEq) !== nameOfQuestion(highEq.replace('y(0)', "y'(0)")), true);
+expect('different parameter values have their own cache key', nameOfQuestion("y''+a*y=0,a=1") !== nameOfQuestion("y''+a*y=0,a=2"), true);
 server.close();
 out(failed ? '\nFAILED: ' + failed : '\nALL PASS');
 process.exit(failed ? 1 : 0);
