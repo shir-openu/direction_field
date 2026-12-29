@@ -1035,7 +1035,7 @@
     catch (e) {
       // Somebody else may be able to read what this program cannot - but only if it is an
       // equation: with an = or with a derivative in it.
-      var equation = /=|['\u2019\u2032]|\bd\s?[a-zA-Z]\b|\\dot|\\prime/.test(String(text));
+      var equation = /=|['\u2019\u2032]|\bd\s?[a-zA-Z]\b|\\dot|\\prime/.test(String(typed));
       return { ok: false, error: e && e.reader ? e.message : 'I cannot read this equation.',
         unknown: equation && (!e || !e.reader || !!e.unknown), ...(detected.order > 1 && { order: detected.order }) };
     }
