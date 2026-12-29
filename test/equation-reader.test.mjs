@@ -48,6 +48,7 @@ slope("Solve: y' = x + y", (x, y) => x + y);
 for (const t of ["y' = xy", 'y\u2032 = xy', 'dy/dx = xy', 'dy = xy dx', 'xy dx - dy = 0', "y' - xy = 0", "2y' = 2xy", '\\frac{dy}{dx} = xy', '\\dot{y} = xy', "y'(x) = x y(x)", 'dx/dy = 1/(xy)', 'xy', "y^{\\prime}=xy", "x' = 1/(xy)"]) slope(t, (x, y) => x * y);
 slope('(x+y)dx + (x-y)dy = 0', (x, y) => -(x + y) / (x - y));
 slope("(y')^2 = 4y", (x, y) => 2 * sqrt(y));
+check('the slope 0 of sqrt(y\') = 0 and of sqrt(y\') = y on the x axis', read("sqrt(y') = 0").slope(0, 1) === 0 && read("sqrt(y') = y").slope(2, 0) === 0 && Math.abs(read("sqrt(y') = y").slope(2, 2) - 4) < 1e-6);
 slope("y = xy' + (y')^3", (x, y) => read("y = xy' + (y')^3").slope(x, y));
 check("y = xy' + (y')^3 satisfies itself", PLACES.every(([x, y]) => { const r = read("y = xy' + (y')^3"), m = r.slope(x, y); return abs(x * m + m ** 3 - y) < 1e-6; }));
 

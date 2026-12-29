@@ -679,6 +679,9 @@ cases.push(async () => {
       expect('23 the equation of the link is there', [await page.$eval('#plain', (n) => n.value), /\$4|full solution/i.test(await page.evaluate(() => document.body.innerText))], (v) => v[0] === "y' = x + y" && v[1] === false);
       await page.screenshot({ path: path.join(SHOTS, 'web_from_app.png') });
     }
+    // Passed on with the Share button: the link of the next one is of the same kind.
+    await page.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (s) => { window.copied = s; return Promise.resolve(); } } }); document.getElementById('shareBtn').click(); });
+    expect('23 ' + query.slice(0, 40) + ': the link that Share gives', await page.evaluate(() => new URL(window.copied).searchParams.get('from')), shop ? null : 'app');
     expect('23 no script error', errors, (e) => e.length === 0);
     await page.close();
   }

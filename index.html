@@ -1618,6 +1618,8 @@
       params.set('x0', x0s.join(','));
       params.set('y0', y0s.join(','));
       params.set('arrows', arrowMode);
+      // A drawing that came out of the phone app stays without the shop when it is passed on.
+      if(document.documentElement.classList.contains('no-shop')) params.set('from', 'app');
       const url = location.origin + location.pathname + '?' + params.toString();
       navigator.clipboard.writeText(url).then(() => {
         showToast('Link copied to clipboard!');
