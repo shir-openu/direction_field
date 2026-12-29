@@ -862,7 +862,7 @@
     const ordinal = /([A-Za-z])\s*\^\s*(?:\{\s*\((\d+)\)\s*\}|\((\d+)\))/g;
     const main = s.split(/[,;]/)[0];
     const operator = /D(?=\s*(?:\^|[+*)\-y]))/.test(main) && /=/.test(main) &&
-      !/[A-Za-z]\s*'|d\s*[A-Za-z]\s*[/}]|\\dot/.test(main);
+      (!/[A-Za-z]\s*'|d\s*[A-Za-z]\s*[/}]|\\dot/.test(main) || /D\s*\^\s*[2-9]\s*\*?\s*y/.test(main));
     const hasHigher = /'{2,}|\\ddot|d\s*(?:\^\s*[({]?\s*)?[2-9]\s*[)}]?\s*[A-Za-z]/.test(s);
     const writtenOrder = Array.from(raw.matchAll(ordinal)).filter(m => Number(m[2] || m[3]) >= 2);
     if (!hasHigher && !operator && !writtenOrder.length) return null;
@@ -959,11 +959,20 @@
       else terms.push([k, sign]);
     }
     collect(L, 1); collect(R, -1);
+    // A common multiplier may enclose a sum: its largest term still sets the
+    // tolerance when two large terms inside those parentheses cancel.
+    function magnitude(k, x, jet, params) {
+      if (k.t === '+' || k.t === '-') return Math.max(magnitude(k.a, x, jet, params), magnitude(k.b, x, jet, params));
+      if (k.t === 'neg') return magnitude(k.a, x, jet, params);
+      if (k.t === '*') return magnitude(k.a, x, jet, params) * magnitude(k.b, x, jet, params);
+      if (k.t === '/') return magnitude(k.a, x, jet, params) / Math.abs(scalar(k.b, x, jet, params));
+      return Math.abs(scalar(k, x, jet, params));
+    }
     function evaluate(x, jet, params) {
       let residual = 0, scale = 0;
       for (const [k, sign] of terms) {
         const v = scalar(k, x, jet, params);
-        residual += sign * v; scale = Math.max(scale, Math.abs(v));
+        residual += sign * v; scale = Math.max(scale, magnitude(k, x, jet, params));
       }
       return { residual, scale };
     }
@@ -975,7 +984,7 @@
           const jet = Array.from({ length: order + 1 }, (_, k) => y + 2 * Math.sin((j + 1.1) * (k + 1.7) + x));
           return evaluate(x, jet, params).residual;
         });
-        const pivot = row.find(v => finite(v) && Math.abs(v) > 1e-12);
+        const pivot = row.reduce((best, v) => finite(v) && Math.abs(v) > Math.abs(best) ? v : best, 0);
         if (pivot) probes.push(row.map(v => finite(v) ? Number((v / pivot).toPrecision(8)) : '_').join(','));
       }
       return 'h' + order + '-' + hash(letters.join() + '|' + (probes.length ? probes.join('|') : display));

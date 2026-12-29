@@ -2,6 +2,8 @@
 // The numeric checker must accept true solutions and refuse wrong ones - a checker that
 // passes everything is worse than none. Every case below names what it must say.
 import '../solution-check.js';
+import '../equation-reader.js';
+import { cases, family } from './higher-cases.mjs';
 
 const { compile, verify } = globalThis.DFCheck;
 let failed = 0;
@@ -169,5 +171,29 @@ expect('unreadable formulas -> unverified, with the reason kept', v.status + '/'
 v = verify(explicit((x, y) => y), sol(null, null), three, view);
 expect('no closed form -> unverified', v.status, 'unverified');
 
+const higher = (text, f, p) => verify(DFRead.read(text), family(f, p), three, view);
+for (const [eq, right, wrong, p] of cases) {
+  const good = higher(eq, right, p), bad = higher(eq, wrong, p);
+  expect(eq + ' complete family', [good.status, good.samples, good.choices, good.wronskianAt !== null].join('/'), 'verified/12/4/true');
+  expect(eq + ' counterexample at recorded x', bad.status === 'mismatch' && Number.isFinite(bad.x), true);
+}
+for (const f of ['0', 'C1*cos(x)', '(C1+C2)*cos(x)', 'exp(C1*C2)*sin(x)']) {
+  expect('dependent constants: ' + f, higher("y''+y=0", f).status, 'unverified');
+}
+expect('condition can fail even when ODE holds', higher(cases[13][0], cases[13][1], '2*sin(2*x)').x, Math.PI/4);
+expect('the derivative condition is checked', higher(cases[12][0], cases[12][1], cases[12][3] + '+sin(x)').status, 'mismatch');
+expect('particular must also solve the ODE', higher(cases[13][0], cases[13][1], '4*x/pi+x*(x-pi/4)').status, 'mismatch');
+expect('typed conditions need a particular', higher(cases[13][0], cases[13][1]).status, 'unverified');
+expect('unevaluated integral', higher(cases[0][0], 'integral(x)').status, 'unverified');
+expect('implicit formula', verify(DFRead.read(cases[0][0]), sol('x-y', null), three, view).status, 'unverified');
+expect('no closed form stays unverified even with a formula supplied', verify(DFRead.read(cases[0][0]), { ...family(cases[0][1]), has_closed_form: false }, three, view).status, 'unverified');
+expect('parameters keep their assigned values', higher(cases[5][0] + ', a=2.3', cases[5][1]).status, 'verified');
+expect('small coefficients do not conceal the wrong family', higher("1e-15*y''+1e-15*y=0", 'C1+C2*x').status, 'mismatch');
+expect('a failure beyond the first sample is reported', higher("y''=0", 'C1+C2*x+(x-0.5+abs(x-0.5))^3').x > 0.5, true);
+for (let n = 5; n <= 8; n++) {
+  const f = Array.from({ length: n }, (_, i) => 'C' + (i+1) + '*x^' + i).join('+');
+  expect('order ' + n + ' Taylor and full rank', higher('y^(' + n + ')=0', f).status, 'verified');
+  expect('order ' + n + ' wrong highest derivative', higher('y^(' + n + ')=0', f + '+x^' + n).status, 'mismatch');
+}
 console.log(failed ? '\nFAILED: ' + failed : '\nALL PASS');
 process.exit(failed ? 1 : 0);
