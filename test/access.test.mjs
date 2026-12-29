@@ -77,6 +77,8 @@ const starts = () => seen.filter((s) => s.start).length;
 /* ------------------------------------------------------------------ a small collection */
 const { read } = await import('../equation-reader.js').then(() => globalThis.DFRead);
 const own = [
+  { id:'h001', equation:"y''+7y'+12y=0", by:'astra', model:'fixture-model', effort:'fixture-effort',
+    second:{result:'approved'}, second_model:'fixture-checker', solution:{notes:'AI exercise'} },
   { id: 'ex1', equation: "y' = 2xy", solution: solutionOf("y' = 2*x*y", 'y=Ce^{x^{2}}', 'y*exp(-x^2)', 'C*exp(x^2)', { notes: 'from the collection' }) },
   { id: 'ex2', equation: "y' = x/y", solution: solutionOf("y' = x/y", 'y^{2}-x^{2}=C', 'y^2 - x^2', null, { notes: 'from the collection' }) },
   { id: 'ex3', equation: "y' = 3y, y(0) = 2", solution: solutionOf("y' = 3*y", 'y=2e^{3x}', 'y*exp(-3*x)', 'C*exp(3*x)', { notes: 'for y(0) = 2' }) },
@@ -115,6 +117,12 @@ expect('an exercise with a condition is found by that very condition', r.map((q)
 }
 r = await ask({ exercise: 'ex2' });
 expect('   and by its number in the list', [r.status, r.body.id, r.body.solution.final_answer.latex], [200, 'pool:ex2', 'y^{2}-x^{2}=C']);
+for (const body of [{exercise:'h001'},{equation:"y'' + 7*y' + 12*y = 0"}]) {
+  const result=await ask(body), a=result.body;
+  expect('higher collection by ID or equation preserves authorship and starts no solver',
+    [result.status,a.id,a.by,a.model,a.effort,a.second.result,a.second_model,starts()],
+    [200,'pool:h001','astra','fixture-model','fixture-effort','approved','fixture-checker',0]);
+}
 expect('   a number that is not there: 404', (await ask({ exercise: 'nope' })).status, 404);
 // Exercise the student's actual trial-app route. Trace the first button press, a waiting
 // poll and the verified finish independently of the second student's intervening request.

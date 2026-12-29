@@ -71,6 +71,14 @@ await check('cold readers get the first verified solution; refused answers keep 
 });
 
 if (mode !== 'memory') {
+  await check('a missing new edition still serves the previous immutable collection', async () => {
+    const previous='pool/collection-2026-12-28-r1.json.gz';
+    seedBlob(previous,gzipSync('\uFEFF'+JSON.stringify([{id:'legacy',equation:"y'=0",solution:{note:'kept'}}])));
+    await withFaults([['before','blob.GET',COLLECTION,failure(404,{})]],async () => {
+      const {fromCollection}=await import('../api/_solved.js?rollout');
+      assert.equal((await fromCollection('legacy')).solution.note,'kept');
+    });
+  });
   await check('one immutable Blob download per cold instance, including simultaneous first reads with Redis selected', async () => {
     seedBlob(COLLECTION, gzipSync(JSON.stringify([{ id: 'fixture', equation: "y'=x", solution: { note: 'fixture' } }])));
     const start = fixture.trace.length;

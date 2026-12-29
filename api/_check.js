@@ -101,3 +101,32 @@ export function checkOnServer(equation, solution, points) {
   }
   return { status: v.status, why: note + why, right, wrong: wrong.length + wrongSingular.length };
 }
+
+/* ---- names ---- */
+// The key of the equation, and of the condition when one was typed: a solution that was
+// written for y(0) = 1 speaks about it.
+export function nameOf(r) {
+  const key = r.key();
+  if (!key) return null;
+  if (r.order > 1) {
+    // A boundary-value answer is reusable only with the same parameter values
+    // and the same derivative data. Never fall back to an unconstrained family.
+    const params = Object.entries(r.givenConstants).sort(([a], [b]) => a.localeCompare(b));
+    const data = r.conditions.map(c => [c.d, c.x, c.value]).sort((a,b) => a[0]-b[0] || a[1]-b[1] || a[2]-b[2]);
+    // Old symbolic, boundary and variable-coefficient answers predate the new
+    // checks and series instructions. Keep ordinary constant-coefficient hits.
+    const variableCoefficients = !r.linearCoefficients || r.linearCoefficients.slice(1).some(s => /\bx\b/.test(s));
+    const version = Object.keys(r.constants).length || data.length || variableCoefficients ? '~v2' : '';
+    const exact = key + version + '~' + (params.map(pair => pair.join('_')).join('__') + '~' + data.map(row => row.join('_')).join('__')).replace(/[^0-9a-z_.~\-]/gi, '');
+    return { general: exact, exact };
+  }
+  const at = r.initial.map((p) => p.map((v) => Number(v.toPrecision(9))).join('_')).join('__');
+  return { general: key, exact: at ? key + '~' + at.replace(/[^0-9a-z_.\-]/gi, '') : key };
+}
+
+// One short name for a question, or '' when its equation cannot be read: api/_flow.js uses it to
+// see that somebody is asking for the same thing at this very moment.
+export function nameOfQuestion(equation) {
+  const r = readEquation(equation), name = r.ok ? nameOf(r) : null;
+  return name ? name.exact : '';
+}

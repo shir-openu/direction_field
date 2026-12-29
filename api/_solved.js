@@ -14,7 +14,8 @@
 // y dx - x dy = 0 and -xy' + y = 0.
 
 import { gunzipSync } from 'node:zlib';
-import { readEquation } from './_check.js';
+import { readEquation, nameOf, nameOfQuestion } from './_check.js';
+export { nameOfQuestion };
 import { read, write, collectionBytes, Changed } from './_store.js';
 export { COLLECTION } from './_store.js';
 
@@ -27,7 +28,7 @@ const complain = (event, e) => console.error(event + ':', e?.status ?? '', Strin
 let collection = null;          // { byId, byName, byKey }, read once by each server instance
 async function readCollection() {
   const zipped = await collectionBytes();
-  const list = zipped ? JSON.parse(gunzipSync(zipped).toString('utf8')) : [];
+  const list = zipped ? JSON.parse(gunzipSync(zipped).toString('utf8').replace(/^\uFEFF/,'')) : [];
   // An exercise with a condition ends with the solution of that condition: it is found only by
   // the same condition. One without a condition serves every condition: the page finds the constant.
   const byId = new Map(), byName = new Map(), byKey = new Map();
@@ -44,36 +45,13 @@ function theCollection() {
   return collection;
 }
 
-/* ---- names ---- */
-// The key of the equation, and of the condition when one was typed: a solution that was
-// written for y(0) = 1 speaks about it.
-function nameOf(r) {
-  const key = r.key();
-  if (!key) return null;
-  if (r.order > 1) {
-    // A boundary-value answer is reusable only with the same parameter values
-    // and the same derivative data. Never fall back to an unconstrained family.
-    const params = Object.entries(r.givenConstants).sort(([a], [b]) => a.localeCompare(b));
-    const data = r.conditions.map(c => [c.d, c.x, c.value]).sort((a,b) => a[0]-b[0] || a[1]-b[1] || a[2]-b[2]);
-    // Old symbolic, boundary and variable-coefficient answers predate the new
-    // checks and series instructions. Keep ordinary constant-coefficient hits.
-    const variableCoefficients = !r.linearCoefficients || r.linearCoefficients.slice(1).some(s => /\bx\b/.test(s));
-    const version = Object.keys(r.constants).length || data.length || variableCoefficients ? '~v2' : '';
-    const exact = key + version + '~' + (params.map(pair => pair.join('_')).join('__') + '~' + data.map(row => row.join('_')).join('__')).replace(/[^0-9a-z_.~\-]/gi, '');
-    return { general: exact, exact };
-  }
-  const at = r.initial.map((p) => p.map((v) => Number(v.toPrecision(9))).join('_')).join('__');
-  return { general: key, exact: at ? key + '~' + at.replace(/[^0-9a-z_.\-]/gi, '') : key };
+function answer(e) {
+  const author = /^h\d+$/.test(e.id) && e.by
+    ? {by:e.by, second:e.second ?? null, model:e.model, effort:e.effort,
+       ...(e.second_model && {second_model:e.second_model}), ...(e.first_model && {first_model:e.first_model})}
+    : {by:'collection', second:null, model:'', effort:''};
+  return {status:'done', id:'pool:'+e.id, ...author, solution:e.solution, equation:e.equation};
 }
-
-// One short name for a question, or '' when its equation cannot be read: api/_flow.js uses it to
-// see that somebody is asking for the same thing at this very moment.
-export function nameOfQuestion(equation) {
-  const r = readEquation(equation), name = r.ok ? nameOf(r) : null;
-  return name ? name.exact : '';
-}
-
-const answer = (e) => ({ status: 'done', id: 'pool:' + e.id, by: 'collection', second: null, model: '', effort: '', solution: e.solution, equation: e.equation });
 
 // The solution of an exercise of the collection, by its number in the list.
 export async function fromCollection(id) {
