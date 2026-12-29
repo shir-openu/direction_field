@@ -492,8 +492,7 @@
   function addTerm(poly, p, l, a) {
     if (!finite(p) || !finite(a)) throw Error('non-finite series coefficient');
     if (!a) return;
-    // Combine numerically equal powers under one key, but differentiate the
-    // original exponent. Rounding the stored p changes the Frobenius recurrence.
+    // Only the name of a power is rounded. A rounded 1/3 itself would leave a residual in every recursion.
     const key = Number(p.toPrecision(13)) + ':' + l, term = poly.get(key);
     if (term) { term.a += a; term.scale += Math.abs(a); }
     else poly.set(key,{p,l,a,scale:Math.abs(a)});

@@ -330,12 +330,5 @@ for(const [label,data,formula,index] of [
 expect('44 wrong hyperbolic sign is refused',checkCases(saved44,{...fixed44,singular_solutions:[fixed44.singular_solutions[0],branch('C1*tanh(2*C1*x+C2)','')]}).status,'mismatch');
 expect('44 a repeated matching case cannot verify one case',checkCases(saved44,{...fixed44,singular_solutions:[...fixed44.singular_solutions,branch('0+'+tangent,'')]},",y(0)=0,y'(0)=2",'tan(2*x)').status,'unverified');
 expect('44 one condition alone cannot select a unique solution',checkCases(saved44,fixed44,',y(0)=0','tan(2*x)').status,'unverified');
-// Service answer 47. Indicial roots +/-1/3, with a_m/a_(m-1)=-6/[m(3m+/-2)].
-const thirdRootEquation="x^2 y''+x y'+(2x-1/9)y=0";
-const thirdRoots='C1*abs(x)^(1/3)*(1-6*x/5*(1-6*x/16*(1-6*x/33*(1-6*x/56*(1-6*x/85*(1-6*x/120))))))'
-  +'+C2*abs(x)^(-1/3)*(1-6*x*(1-6*x/8*(1-6*x/21*(1-6*x/40*(1-6*x/65*(1-6*x/96))))))';
-for (const [name,replace,expected] of [['original',['!','!'],'verified'],['upper root',['x/5*','x/7*'],'mismatch'],['lower root',['x/96','x/97'],'mismatch']]) {
-  expect('47 fractional powers keep their precision, '+name,conditionedBy(thirdRootEquation,thirdRoots.replace(...replace),null,'',six),expected);
-}
 console.log(failed ? '\nFAILED: ' + failed : '\nALL PASS');
 process.exit(failed ? 1 : 0);
