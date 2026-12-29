@@ -1749,6 +1749,7 @@
     async function startInApp() {
       if (forFeedback) { showFeedback(); tellApp('list'); return; }
       if (solving) { showWorking(); return; }               // it was on its way when the app was closed
+      if (!inAppList && resumePaused(String(opened.get('eq') || '').trim())) return;
       const access = await asked;
       if (access === 'free' && inAppList) { showExercises(); tellApp('list'); }
       else if (access === 'free') fullSolutionBtn.click();
@@ -2093,7 +2094,7 @@
     }
 
     /* ---- asking for a solution, and waiting for it ---- */
-    let solving = null;        // { id, equation, ode, started, stage, misses } while a solution is on its way
+    let solving = null;        // The same job survives transient losses and changes of solver.
     let lastSolution = null;   // { equation, ode, payload, check } - the same equation is not asked for twice
     let solvingClock = null;
 
@@ -2101,7 +2102,9 @@
     const STORE_JOB = 'df.fullSolution.job', STORE_LAST = 'df.fullSolution.last';
     const STORE_KEY = 'df.fullSolution.key';      // the last licence key: { key, equation, good: it was not used up }
     const STORE_TODAY = 'df.fullSolution.today';  // the free solutions this phone started today: { day, n, last: the id of the last one }
-    const JOB_LIFE = 30 * 60 * 1000, LAST_LIFE = 24 * 60 * 60 * 1000;
+    const MAX_SILENCE = 20 * 60 * 1000, LAST_LIFE = 24 * 60 * 60 * 1000;
+    const OFFLINE_WAIT = 'No connection at the moment. The solution is still being made. This page goes on by itself when the connection is back.';
+    const OFFLINE_START = 'No connection. Check the network and press the button again.';
     function stored(key) { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; } }
     function store(key, value) {
       try { if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* private mode: nothing is kept */ }
@@ -2164,7 +2167,7 @@
       fullSolutionLabel.textContent = 'Solving ' + elapsed();
       const clock = document.getElementById('solutionClock'), now = document.getElementById('solutionNow');
       if (clock) clock.textContent = elapsed();
-      if (now) now.textContent = STAGES[solving.stage] || STAGES.astra;
+      if (now) now.textContent = solving.retryDelay ? OFFLINE_WAIT : STAGES[solving.stage] || STAGES.astra;
     }
     // Drawn, not an emoji: emoji are missing on older Windows and render as a box.
     function hourglass() {
@@ -2208,10 +2211,10 @@
       if (!solving.paid && offer.daily) root.appendChild(node('p', 'sol-small', 'Free solutions today: ' + Math.max(1, startedToday().n) + ' of ' + offer.daily));
       tick();
     }
-    function stopSolving() {
+    function stopSolving(keepJob = false) {
       if (solving && solving.timer) clearTimeout(solving.timer);
       solving = null;
-      store(STORE_JOB, null);
+      if (!keepJob) store(STORE_JOB, null);
       clearInterval(solvingClock);
       fullSolutionBtn.classList.remove('busy');
       fullSolutionLabel.textContent = offerLabel();
@@ -2246,39 +2249,63 @@
     function tellWorking() {
       tellApp('working ' + Math.round((Date.now() - solving.started) / 1000) + ' ' + new URL(askAt(solving.id), location.href).href);
     }
+    function saveJob(job, paused = false) {
+      const { id, first, equation, started, stage, paid, lastAnswer } = job;
+      store(STORE_JOB, { id, first, equation, started, stage, paid, lastAnswer, paused });
+    }
+    function pauseWait(job) {
+      saveJob(job, true);
+      stopSolving(true);
+      showMessage('The solution service stopped answering. Please try again.', true);
+    }
     async function poll() {
       const job = solving;
       if (!job || job.asking) return;
+      const attempted = Date.now(), remaining = job.lastAnswer + MAX_SILENCE - attempted;
+      if (remaining <= 0) { pauseWait(job); return; }
       job.asking = true;
-      let data;
+      const controller = new AbortController();
+      const deadline = setTimeout(() => controller.abort(), Math.min(20000, remaining));
+      let data, status;
       try {
-        const r = await fetch(askAt(job.id));
+        const r = await fetch(askAt(job.id), { signal: controller.signal, cache: 'no-store' });
+        status = r.status;
         data = await r.json();
-        if (!r.ok) throw new Error(data.error || 'no answer');
-        job.misses = 0;
-      } catch (e) {
-        // One missed answer is a network hiccup, not a failure: the work goes on at the API.
-        job.misses = (job.misses || 0) + 1;
-        if (job.misses >= 8) { if (solving === job) fail('The solution service stopped answering. Please try again.'); return; }
-        data = { status: 'working' };
-      }
+        if (!r.ok && !(data?.error && [400,404,410,429].includes(status))) data = null;
+      } catch { data = null; }
+      finally { clearTimeout(deadline); }
       job.asking = false;
       if (solving !== job) return;
-      if (data.status === 'done') { stopSolving(); arrived(job.equation, job.ode, data); return; }
-      if (data.status === 'failed') { fail(data.error || 'A solution could not be produced.', true); return; }
-      if (Date.now() - job.started > JOB_LIFE) { fail('This is taking too long. Please try again later.'); return; }
+      if (data?.status === 'done' && data.solution) { stopSolving(); arrived(job.equation, job.ode, data); return; }
+      if (data && (data.status === 'failed' || data.status === 'unknown' || data.error && [400,404,410,429].includes(status))) {
+        fail(data.error || 'A solution could not be produced.', true); return;
+      }
+      if (data?.status !== 'working') {
+        const left = job.lastAnswer + MAX_SILENCE - Date.now();
+        if (left <= 0) { pauseWait(job); return; }
+        job.retryDelay = Math.min(20000, (job.retryDelay || 1500) * 2);
+        tick();
+        const next = Math.max(0, attempted + job.retryDelay - Date.now());
+        job.timer = setTimeout(poll, job.wakePending ? 0 : Math.min(next, left));
+        job.wakePending = false;
+        return;
+      }
+      job.retryDelay = 0;
+      job.wakePending = false;
+      job.lastAnswer = Date.now();
       // When a second AI joins in, the work continues under a new id.
       if (data.id && (data.id !== job.id || data.stage !== job.stage)) {
         job.id = data.id; job.stage = data.stage;
-        store(STORE_JOB, { id: job.id, equation: job.equation, started: job.started, stage: job.stage, paid: job.paid });
-        tick();
         tellWorking();
       }
+      saveJob(job);
+      tick();
       job.timer = setTimeout(poll, Date.now() - job.started < 60000 ? 3000 : 5000);
     }
-    function wait(id, equation, ode, started, firstPoll, stage, paid) {
-      solving = { id, first: id, equation, ode, started, stage, paid: !!paid, misses: 0 };
-      store(STORE_JOB, { id, equation, started, stage, paid: !!paid });
+    function wait(saved, ode, firstPoll) {
+      solving = { ...saved, ode, first: saved.first || saved.id, lastAnswer: saved.lastAnswer || saved.started,
+        paid: !!saved.paid, retryDelay: navigator.onLine === false ? 1500 : 0 };
+      saveJob(solving);
       fullSolutionBtn.classList.add('busy');
       clearInterval(solvingClock);
       solvingClock = setInterval(tick, 1000);
@@ -2286,12 +2313,22 @@
       tellWorking();
       solving.timer = setTimeout(poll, firstPoll);
     }
-    // Back in sight, the page asks at once.
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden || !solving) return;
+    function wakePoll() {
+      if (!solving) return;
       clearTimeout(solving.timer);
-      poll();
-    });
+      if (solving.asking) solving.wakePending = true;
+      else poll();
+    }
+    window.addEventListener('online', wakePoll);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) wakePoll(); });
+
+    function resumePaused(equation) {
+      const job = stored(STORE_JOB);
+      if (!job?.paused || ((inApp || fromList) && job.equation !== equation)) return false;
+      wait({ ...job, lastAnswer: Date.now() }, compileOde(job.equation), 0);
+      showWorking();
+      return true;
+    }
 
     // Starts a solution. Returns 'pay' when the API wants a licence key first.
     async function startSolution(equation, ode, licenceKey) {
@@ -2299,18 +2336,20 @@
       const body = order > 1 ? { equation } : { equation, points: currentPoints() };
       if (!licenceKey) body.today = startedToday().n;
       if (licenceKey) body.licenceKey = licenceKey;
-      const r = await fetch(`${API_BASE}/api/full-solution`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...appHeaders },
-        body: JSON.stringify(body),
-      });
-      const data = await r.json().catch(() => ({}));
+      if (navigator.onLine === false) throw new Error(OFFLINE_START);
+      let r, data;
+      try {
+        r = await fetch(`${API_BASE}/api/full-solution`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json', ...appHeaders }, body: JSON.stringify(body),
+        });
+        data = await r.json();
+      } catch { throw new Error(OFFLINE_START); }
       if (r.status === 402 && data.error === 'payment_required') return 'pay';
       // An exercise of the collection, or an equation that was solved before.
       if (r.ok && data.status === 'done' && data.solution) { arrived(equation, ode, data); return 'done'; }
       if (!r.ok || !data.id) throw Object.assign(new Error(data.error || 'A solution could not be started. Please try again.'), { title: r.status === 429 ? 'No more free solutions today' : r.status === 409 && !licenceKey ? 'No solution this time' : '' });
       if (!licenceKey) countToday(data.id, 1);
-      wait(data.id, equation, ode, Date.now(), 3000, data.stage, !!licenceKey);
+      wait({ id: data.id, equation, started: Date.now(), stage: data.stage, paid: !!licenceKey }, ode, 3000);
       showWorking();
       return 'started';
     }
@@ -2327,7 +2366,9 @@
       // The app opens this page for one equation. What was on its way for another one is not
       // waited for: whoever asks for that one again finds it at the API.
       const other = inApp && job && job.equation !== String(new URLSearchParams(location.search).get('eq') || '').trim();
-      if (job && !other && typeof job.id === 'string' && typeof job.equation === 'string' && Date.now() - job.started < JOB_LIFE) wait(job.id, job.equation, compileOde(job.equation), job.started, 1000, job.stage, job.paid);
+      if (job && !other && typeof job.id === 'string' && typeof job.equation === 'string' && Number.isFinite(job.started)) {
+        if (!job.paused) wait(job, compileOde(job.equation), 1000);
+      }
       else store(STORE_JOB, null);
     })();
 
@@ -2423,6 +2464,7 @@
       await endTour();
       if (solving) { showWorking(); return; }
       const equation = readEquation();
+      if (resumePaused(equation)) return;
       if (!equation) { showMessage('Type an equation first.', true); return; }
       // Same equation: the solution is already here. It is checked again at the points as
       // they are now - moving a point costs nothing.

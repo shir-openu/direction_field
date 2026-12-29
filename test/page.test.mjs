@@ -44,9 +44,9 @@ const browser = await puppeteer.launch({ executablePath: EXE, headless: 'new', a
 
 // A page with the API answered from a fixture. answer(calls) may return a whole response to
 // stand in for the usual one.
-async function openPage({ fixture, pollsBeforeDone = 2, viewport, theme, answer, offer = { access: 'free', price: '' }, query = '', app = false, kept = {} }) {
+async function openPage({ fixture, pollsBeforeDone = 2, viewport, theme, answer, offer = { access: 'free', price: '' }, query = '', app = false, kept = {}, context }) {
   // A context of its own: nothing that is kept on the device is shared between the cases.
-  const page = await (await browser.createBrowserContext()).newPage();
+  const page = await (context || await browser.createBrowserContext()).newPage();
   if (viewport) await page.setViewport(viewport);
   const errors = [];
   // MathQuill needs jQuery, which the page never loaded: its error is as old as the page and
@@ -66,6 +66,7 @@ async function openPage({ fixture, pollsBeforeDone = 2, viewport, theme, answer,
       if (url.endsWith('?info=1')) return offer ? json(200, offer) : req.abort();
       if (req.method() === 'POST') { calls.post++; calls.body = JSON.parse(req.postData()); calls.log.push([url.split('/api/')[1], calls.body]); } else calls.get++;
       const special = answer && answer(req.method(), calls, url);
+      if (special?.abort) return req.abort('internetdisconnected');
       if (special) return json(special.status, special.body);
       if (req.method() === 'POST') return json(202, { id: 'resp_test_1', status: 'working', model: 'TEST', effort: 'none' });
       return json(200, calls.get > pollsBeforeDone ? readFileSync(path.join(ROOT, 'test', fixture), 'utf8') : { status: 'working' });
@@ -75,8 +76,10 @@ async function openPage({ fixture, pollsBeforeDone = 2, viewport, theme, answer,
   });
   // Every case starts with nothing kept on the device from the case before it.
   // Seed same-origin storage without starting a public-page visit or a tour.
-  await page.goto(base + '/seed', { waitUntil: 'domcontentloaded' });
-  await page.evaluate((k) => { localStorage.clear(); for (const name in k) localStorage.setItem(name, JSON.stringify(k[name])); }, kept);
+  if (!context) {
+    await page.goto(base + '/seed', { waitUntil: 'domcontentloaded' });
+    await page.evaluate((k) => { localStorage.clear(); for (const name in k) localStorage.setItem(name, JSON.stringify(k[name])); }, kept);
+  }
   Object.assign(calls, { names: [], beacons: 0 });
   await page.goto(base + '/index.html' + query, { waitUntil: 'networkidle2' });
   await page.waitForFunction(() => window.katex && window.DFCheck, { timeout: 20000 });
@@ -825,6 +828,101 @@ cases.push(async () => {
     if (label==='series') expect('26 distinguishes solution degree and residual cancellation',seen.verdict,s=>s.includes('all terms up to x^4 cancel') && s.includes('through power 6'));
     expect('26 '+label+' no rendering errors',errors.length+seen.katexErrors,0);
     await page.screenshot({path:path.join(SHOTS,'order_05_'+label+'_solution.png')});
+    await page.close();
+  }
+});
+
+const offlineWait = 'No connection at the moment. The solution is still being made. This page goes on by itself when the connection is back.';
+const offlineStart = 'No connection. Check the network and press the button again.';
+const savedJob = page => page.evaluate(() => JSON.parse(localStorage.getItem('df.fullSolution.job')));
+const dailyCount = page => page.evaluate(() => JSON.parse(localStorage.getItem('df.fullSolution.today'))?.n || 0);
+const waitForOffline = page => page.waitForFunction(text => document.querySelector('#solutionNow')?.textContent === text, {}, offlineWait);
+const trial = { fixture: 'fixture_linear_tan.json', app: true, query: APP_QUERY, viewport: phone, offer: { access: 'free', daily: 10 } };
+
+cases.push(async () => {
+  let disconnected = true;
+  const reads = [];
+  const { page, calls } = await openPage({ ...trial, pollsBeforeDone: 0, answer(method) {
+    if (method === 'GET') { reads.push(Date.now()); if (disconnected) return { abort: true }; }
+  } });
+  await waitForOffline(page);
+  await sleep(60050);
+  expect('27 a full minute offline keeps the hourglass, job and one start', [(await read(page)).text, (await savedJob(page))?.id, calls.post, await dailyCount(page)],
+    ([text,id,post,count]) => text.includes(offlineWait) && id === 'resp_test_1' && post === 1 && count === 1);
+  expect('27 automatic retries slow down and continue during the minute', reads.length, n => n >= 5 && n <= 7);
+  disconnected = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.waitForSelector('.sol-verdict', {timeout: 5000});
+  expect('27 reconnect finishes by GET and removes the completed job', [calls.post, await savedJob(page)], v => v[0] === 1 && v[1] === null);
+  await page.close();
+});
+
+cases.push(async () => {
+  const assignments = new Map();
+  const { page, calls } = await openPage({ fixture: trial.fixture, pollsBeforeDone: 0, answer(method,c) {
+    if (method !== 'POST') return;
+    if (!assignments.has(c.body.equation)) { assignments.set(c.body.equation, 'resp_delivered'); return {abort:true}; }
+    return {status:202,body:{status:'working',id:assignments.get(c.body.equation)}};
+  } });
+  await page.evaluate(() => Object.defineProperty(navigator,'onLine',{configurable:true,value:false}));
+  await page.click('#fullSolutionBtn');
+  const waitStart = () => page.waitForFunction(text => document.querySelector('#solutionBox').innerText.includes(text), {}, offlineStart);
+  await waitStart();
+  expect('28 an offline press sends nothing and counts nothing', [calls.post, await dailyCount(page)], v => v.join() === '0,0');
+  await page.click('#solutionClose');
+  await page.evaluate(() => { delete navigator.onLine; });
+  await page.click('#fullSolutionBtn');
+  await waitStart();
+  expect('28 the start reached the service but the lost reply counts nothing', [assignments.size, calls.post, await dailyCount(page)], v => v.join() === '1,1,0');
+  await page.click('#solutionClose');
+  await page.click('#fullSolutionBtn');
+  await page.waitForSelector('#solutionClock');
+  expect('28 the next press joins that assignment and counts it once', [(await savedJob(page)).id, assignments.size, await dailyCount(page)], v => v.join() === 'resp_delivered,1,1');
+  await page.close();
+});
+
+cases.push(async () => {
+  const first = await openPage({...trial, answer: m => m === 'GET' ? {abort:true} : null});
+  await waitForOffline(first.page);
+  const context = first.page.browserContext(), id = (await savedJob(first.page)).id;
+  await first.page.close();
+  let disconnected = true;
+  const reopened = await openPage({...trial, context, offer:null, pollsBeforeDone:0, answer: m => m === 'GET' && disconnected ? {abort:true} : null});
+  await waitForOffline(reopened.page);
+  expect('29 reopening offline restores the same id without a POST', [(await savedJob(reopened.page)).id,reopened.calls.post,await dailyCount(reopened.page)], v=>v.join() === [id,0,1].join());
+  disconnected = false;
+  await reopened.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await reopened.page.waitForSelector('.sol-verdict',{timeout:5000});
+  expect('29 becoming visible recovers the saved answer', await savedJob(reopened.page),null);
+  await reopened.page.close();
+});
+
+cases.push(async () => {
+  let disconnected = true;
+  const older = { id:'resp_still_here', equation:"y' = 0.5*x*y", first:'resp_still_here', started:Date.now()-3600000, lastAnswer:Date.now()-1200000+5000 };
+  const { page,calls } = await openPage({...trial,kept:{'df.fullSolution.job':older},pollsBeforeDone:0,answer:m=>m==='GET' && disconnected ? {abort:true}:null});
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('df.fullSolution.job'))?.paused,{timeout:14000});
+  expect('30 twenty minutes of silence leave a resumable id',[(await savedJob(page)).id,calls.post], v=>v.join()==='resp_still_here,0');
+  disconnected=false;
+  await page.evaluate(()=>document.querySelector('#fullSolutionBtn').click());
+  await page.waitForSelector('.sol-verdict',{timeout:5000});
+  expect('30 the gold button uses the saved GET even after an hour', [calls.post,await savedJob(page)], v=>v[0]===0 && v[1]===null);
+  await page.close();
+});
+
+cases.push(async () => {
+  for (const status of [404,429]) {
+    let terminal = false;
+    const {page,calls} = await openPage({...trial, answer: m => m === 'GET' ? (terminal
+      ? {status,body:{error:status===404 ? 'Unknown job' : 'Daily limit'}}
+      : {status:502,body:{error:'Temporary failure'}}) : null});
+    await waitForOffline(page);
+    expect('31 a temporary service error keeps the job before '+status,(await savedJob(page)).id,'resp_test_1');
+    terminal=true;
+    await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+    await page.waitForFunction(()=>!localStorage.getItem('df.fullSolution.job'));
+    expect('31 a definitive service reply ends the wait '+status,[(await read(page)).text,calls.post],
+      ([text,posts]) => text.includes(status===404 ? 'Unknown job' : 'Daily limit') && posts===1);
     await page.close();
   }
 });
