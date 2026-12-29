@@ -492,8 +492,9 @@
   function addTerm(poly, p, l, a) {
     if (!finite(p) || !finite(a)) throw Error('non-finite series coefficient');
     if (!a) return;
-    p = Number(p.toPrecision(13));
-    const key = p + ':' + l, term = poly.get(key);
+    // Combine numerically equal powers under one key, but differentiate the
+    // original exponent. Rounding the stored p changes the Frobenius recurrence.
+    const key = Number(p.toPrecision(13)) + ':' + l, term = poly.get(key);
     if (term) { term.a += a; term.scale += Math.abs(a); }
     else poly.set(key,{p,l,a,scale:Math.abs(a)});
     if (poly.size > 1024) throw Error('series expansion exceeds the checker capacity');
