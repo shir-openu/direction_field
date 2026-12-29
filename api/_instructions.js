@@ -196,7 +196,7 @@ steps                 the full derivation, in order. Each step: "text" says what
 has_closed_form       false only if the equation has no solution in elementary functions.
 final_answer          "latex": the general solution with its arbitrary constants C_1 to C_n, and only that, also when conditions were typed; in the form a textbook gives: short, \\pm written as \\pm, and left implicit when solving for y would only make it longer. "remark": "" or one sentence, for example the interval on which it holds.
 general_solution      the program formula described above (null when has_closed_form is false, or when the solution cannot be solved for y in elementary functions).
-particular_solution   null when no conditions were typed. Otherwise "latex": the solution that satisfies them, with the constants put in; "y_of_x": the same as a program formula. When no solution satisfies the conditions, or more than one does, "latex" says so in mathematics, "y_of_x" is null, and the last step explains it.
+particular_solution   null when no conditions were typed. Otherwise supply "how_many", "latex" and "y_of_x". Put every condition into the family, including derivative data and distinct endpoints. Solve the simultaneous equations and explain why. For "one", give the unique solution. For "infinitely many", give the entire remaining family in both latex and the program, retaining every independent free constant (for example C2*sin(x)). For "none", give null for y_of_x and show the contradiction. For a linear family compare the coefficient rank with the augmented rank and with n. Fewer than n consistent conditions leave free constants.
 check_substitution    the check by differentiation and substitution. Differentiate your solution as often as the equation needs, substitute into the ORIGINAL equation, and show the two sides becoming the same expression; then put in the conditions, if there are any. Steps in the same form as "steps".
 check_numeric         a check with numbers. Choose values of the constants and a value of x that is neither 0 nor 1. Compute y and its derivatives from your solution, compute both sides of the equation at that point, and show the two numbers agreeing to 7 decimal places. Steps in the same form.
 domain                where the equation is defined and can be solved for its highest derivative, and where the solution is defined.
@@ -222,8 +222,9 @@ export const SOLUTION_SCHEMA_HIGHER = {
       properties: { y_of_x_and_C: { type: ['string', 'null'] } },
     },
     particular_solution: {
-      type: ['object', 'null'], additionalProperties: false, required: ['latex', 'y_of_x'],
-      properties: { latex: { type: 'string' }, y_of_x: { type: ['string', 'null'] } },
+      type: ['object', 'null'], additionalProperties: false, required: ['latex', 'y_of_x', 'how_many'],
+      properties: { latex: { type: 'string' }, y_of_x: { type: ['string', 'null'] },
+        how_many: {type:'string', enum:['one','infinitely many','none']} },
     },
   },
 };

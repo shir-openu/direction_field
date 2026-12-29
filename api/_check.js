@@ -70,7 +70,9 @@ export function checkOnServer(equation, solution, points) {
   if (ode.order > 1) {
     v = verify(ode, solution, [], view);
     return { order: ode.order, status: v.status, why: note + v.why, right: v.samples, wrong: v.status === 'mismatch' ? 1 : 0,
-      choices: v.choices, wronskianAt: v.wronskianAt, conditionsChecked: v.conditionsChecked, ...(v.x !== undefined && { x: v.x }) };
+      choices: v.choices, wronskianAt: v.wronskianAt, conditionsChecked: v.conditionsChecked,
+      ...(v.howMany && {howMany:v.howMany, conditionRank:v.conditionRank, augmentedRank:v.augmentedRank}),
+      ...(v.x !== undefined && { x: v.x }) };
   }
   try {
     v = verify(ode, solution, [...(points || []), ...MORE_POINTS], view);

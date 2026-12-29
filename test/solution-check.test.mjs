@@ -172,6 +172,31 @@ v = verify(explicit((x, y) => y), sol(null, null), three, view);
 expect('no closed form -> unverified', v.status, 'unverified');
 
 const higher = (text, f, p) => verify(DFRead.read(text), family(f, p), three, view);
+const harmonic = 'C1*cos(x)+C2*sin(x)';
+function countBoundary(eq, general, how_many, y_of_x) {
+  return verify(DFRead.read(eq), {...family(general), particular_solution:{how_many,y_of_x,latex:''}}, [],view);
+}
+for (const [eq,general,count,p,rank,augmented] of [
+  ["y''+y=0,y(0)=0,y(pi)=0",harmonic,'infinitely many','C2*sin(x)',1,1],
+  ["y''+y=0,y(0)=0,y(pi)=1",harmonic,'none',null,1,2],
+  ["y''+y=0,y(0)=0,y'(0)=1",harmonic,'one','sin(x)',2,2],
+  ["y'''=0,y'(1)=2",'C1+C2*x+C3*x^2','infinitely many','C1+2*x+C3*(x-1)^2',1,1],
+  ["y'''=0,y(0)=0,y(0)=1",'C1+C2*x+C3*x^2','none',null,1,2],
+  ["y''=-2,y(0)=0,y(2)=0",'C1+C2*x-x^2','one','2*x-x^2',2,2],
+  ["y''+y=0,y(0)=0,y(pi)=0",'1e-12*C1*cos(x)+1e-14*C2*sin(x)','infinitely many','C1*sin(x)',1,1],
+]) {
+  const v=countBoundary(eq,general,count,p);
+  expect('boundary ranks for '+eq+' '+general,[v.status,v.howMany,v.conditionRank,v.augmentedRank].join('/'),['verified',count,rank,augmented].join('/'));
+}
+const resonant="y''+y=0,y(0)=0,y(pi)=0";
+for (const [count,p] of [['one','0'],['infinitely many','0'],['none',null]]) {
+  expect('reject unsupported count or lost free parameter '+count,countBoundary(resonant,harmonic,count,p).status,'mismatch');
+}
+expect('a nonlinear parameterization cannot certify multiplicity',
+  countBoundary(resonant,'C1*cos(x)+C2^3*sin(x)','infinitely many','C2*sin(x)').status,'unverified');
+expect('nonlinear ODE branches cannot provide a linear uniqueness proof',
+  countBoundary("(y'')^2=4,y(0)=0,y'(0)=0",'C1+C2*x+x^2','one','x^2').status,'unverified');
+expect('a claimed none still requires a literal null formula',countBoundary(resonant,harmonic,'none','0').status,'unverified');
 for (const [eq, right, wrong, p] of cases) {
   const good = higher(eq, right, p), bad = higher(eq, wrong, p);
   expect(eq + ' complete family', [good.status, good.samples, good.choices, good.wronskianAt !== null].join('/'), 'verified/12/4/true');

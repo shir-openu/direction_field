@@ -281,6 +281,10 @@ expect('higher-order prompt, schema and normalized data reach the fake provider'
   [request.input[0].content, request.text.format.schema, asked.order, asked.conditions, 'points' in asked, JSON.parse(request.metadata.points)],
   [INSTRUCTIONS_HIGHER, SOLUTION_SCHEMA_HIGHER, 2, [{ d: 0, x: 0, value: 0 }, { d: 0, x: Math.PI/4, value: 1 }], false, []]);
 const cleaned = tidy(family(right, particular), boundaryEq);
+const impossibleEq="y''+y=0,y(0)=0,y(pi)=1";
+const impossible=tidy({...family('C1*cos(x)+C2*sin(x)'),particular_solution:{latex:'',how_many:'none',y_of_x:null}},impossibleEq);
+expect('no-solution certificate survives read-back and the server rank test',
+  [impossible.particular_solution.how_many,checkOnServer(impossibleEq,impossible).howMany], ['none','none']);
 expect('numbered constants and particular formula survive read-back', [cleaned.general_solution.y_of_x_and_C, cleaned.particular_solution.y_of_x], [right, particular]);
 expect('out-of-range integration constant is removed', tidy(family('C3*cos(x)', particular), boundaryEq).general_solution.y_of_x_and_C, null);
 const [resonantEq, resonantGeneral, , remaining] = resonantEndpoints;

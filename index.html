@@ -1992,9 +1992,12 @@
       const answer = box(root, 'sol-answer', 'Final answer');
       if (s.final_answer && s.final_answer.latex) answer.appendChild(mathInto(node('div', 'sol-math'), s.final_answer.latex, true));
       if (s.final_answer && s.final_answer.remark) answer.appendChild(rich(node('div', 'sol-step'), s.final_answer.remark));
-      if (check.order > 1 && s.particular_solution?.latex) {
-        const particular = box(root, 'sol-answer', 'Solution for the given conditions');
-        particular.appendChild(mathInto(node('div', 'sol-math'), s.particular_solution.latex, true));
+      if (check.order > 1 && (s.particular_solution?.latex || check.howMany === 'none')) {
+        const title = check.status === 'verified' && check.howMany === 'none' ? 'No solution satisfies these conditions' :
+          check.status === 'verified' && check.howMany === 'infinitely many' ? 'Infinitely many solutions satisfy these conditions' : 'Solution for the given conditions';
+        const particular = box(root, 'sol-answer', title);
+        if (s.particular_solution?.latex) particular.appendChild(mathInto(node('div', 'sol-math'), s.particular_solution.latex, true));
+        if (check.status === 'verified' && check.conditionReason) particular.appendChild(node('div','sol-step',check.conditionReason));
         if (check.conditionsChecked) particular.appendChild(node('div', 'sol-small', 'Conditions checked on your device: ' + check.conditionsChecked + '.'));
       }
       // y(0) = 1 was typed with the equation: the constant of that one solution, computed here.

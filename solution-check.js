@@ -336,6 +336,74 @@
     return true;
   }
 
+  // Structural certificate: the coefficients of the integration constants may be
+  // arbitrary functions of x, but must not themselves depend on those constants.
+  function constantDegree(k, names) {
+    if (!k.a) return k.t === 'var' && names.includes(k.name) ? 1 : 0;
+    const a = constantDegree(k.a, names);
+    if (k.t === 'neg') return a;
+    if (k.t === 'fn') return a ? Infinity : 0;
+    const b = constantDegree(k.b, names);
+    if (k.t === '+' || k.t === '-') return Math.max(a,b);
+    if (k.t === '*') return a+b;
+    if (k.t === '/') return b ? Infinity : a;
+    if (!a && !b) return 0;
+    return k.b.t === 'num' && k.b.v === 1 ? a : Infinity;
+  }
+
+  // Rows and columns arrive in their natural units. Values close to, but not
+  // at, floating-point noise leave the rank undecided.
+  function matrixRank(rows) {
+    const m = rows.map(row => row.slice());
+    let rank = 0;
+    for (let j = 0; j < m[0].length && rank < m.length; j++) {
+      let p = rank;
+      for (let i = rank+1; i < m.length; i++) if (Math.abs(m[i][j]) > Math.abs(m[p][j])) p = i;
+      const pivot = Math.abs(m[p][j]);
+      if (!finite(pivot)) return null;
+      if (pivot <= 64 * Number.EPSILON) continue;
+      if (pivot < 1e-10) return null;
+      [m[rank],m[p]] = [m[p],m[rank]];
+      for (let i = rank+1; i < m.length; i++) {
+        const ratio = m[i][j]/m[rank][j];
+        for (let k = j+1; k < m[i].length; k++) m[i][k] -= ratio*m[rank][k];
+      }
+      rank++;
+    }
+    return rank;
+  }
+
+  function boundaryRanks(ode, general, names, evaluate, factorial) {
+    const rows = [], rhs = [], scales = names.map(() => 0);
+    const origin = Object.fromEntries(names.map(c => [c,0]));
+    let rhsScale = 0;
+    for (const condition of ode.conditions) {
+      const env = {...ode.constants, ...origin, x:condition.x}, d = condition.d;
+      const offset = evaluate(general,env).v[d] * factorial[d];
+      const row = names.map((name,j) => {
+        const jet = evaluate(general,env,name).c;
+        if (!jet) return 0;
+        // sin(pi) is roundoff, not a whole column to normalize to one.
+        for (let k=0; k<names.length; k++) scales[j] = Math.max(scales[j], Math.abs(jet[k]*factorial[k]));
+        return jet[d] * factorial[d];
+      });
+      if (![offset,...row,...scales].every(finite)) return null;
+      rows.push(row); rhs.push(condition.value-offset);
+      rhsScale = Math.max(rhsScale, Math.abs(condition.value), Math.abs(offset));
+    }
+    const normalized = rows.map(row => row.map((a,j) => a/(scales[j] || 1)));
+    const rank = matrixRank(normalized);
+    const augmented = matrixRank(normalized.map((row,i) => [...row, rhs[i]/(rhsScale || 1)]));
+    if (rank === null || augmented === null) return null;
+    return {rank, augmented, count: augmented > rank ? 'none' : rank === names.length ? 'one' : 'infinitely many'};
+  }
+
+  function dimensionAt(tree, env, names, evaluate) {
+    const cols = names.map(name => evaluate(tree,env,name).c?.slice(0,names.length) || names.map(() => 0));
+    const scales = cols.map(col => Math.max(...col.map(Math.abs)) || 1);
+    return matrixRank(names.map((_,i) => cols.map((col,j) => col[i]/scales[j])));
+  }
+
   function verifyHigher(ode, solution, view) {
     const n = ode.order, evaluate = taylor(n), params = Object.keys(ode.constants);
     const names = Array.from({ length: n }, (_, i) => 'C' + (i+1));
@@ -355,9 +423,13 @@
       const variables = ['x', ...names, ...params];
       const general = parseFormula(formula, variables);
       out.formulas.y = formula;
+      const claim = solution.particular_solution?.how_many;
       const conditioned = solution.particular_solution?.y_of_x;
       const particular = conditioned ? parseFormula(conditioned, variables) : null;
-      if (!particular && (ode.conditions.length || solution.particular_solution)) return stop('The particular solution needs an explicit formula');
+      if (claim !== undefined && !['one','infinitely many','none'].includes(claim)) return stop('Unknown count for the conditioned solutions');
+      if (solution.particular_solution && !ode.conditions.length) return stop('A conditioned solution was given without any typed conditions');
+      if (claim === 'none' && conditioned !== null) return stop('A claim of no solution must have a null formula');
+      if (ode.conditions.length && !particular && claim !== 'none') return stop('The particular solution needs an explicit formula');
       const singularTrees = [];
       for (const branch of solution.singular_solutions || []) {
         if (!branch?.y_of_x) return stop('A singular solution has no explicit formula to differentiate');
@@ -424,7 +496,10 @@
       if (out.samples < 12) return stop('The formulas are defined at too few shared test points');
       if (out.wronskianAt === null) return stop('The Wronskian did not establish independence of all ' + n + ' constants');
       if (!constrainsHighest) return stop('The equation did not constrain the highest derivative on the tested family');
+      if (ode.conditions.length && (!ode.linearCoefficients || constantDegree(general,names) > 1 ||
+          particular && constantDegree(particular,names) > 1)) return stop('A linear rank test cannot establish multiplicity for this equation or parameterization');
       for (const c of ode.conditions) {
+        if (!particular) break;
         for (const vector of vectors) {
           const values = derivatives(particular, { ...ode.constants, ...vector, x: c.x }), actual = values[c.d];
           if (!finite(actual)) return stop('The particular solution is undefined at a typed condition', c.x);
@@ -436,6 +511,22 @@
           if (out.status === 'mismatch') return out;
         }
         out.conditionsChecked++;
+      }
+      if (ode.conditions.length) {
+        const ranks = boundaryRanks(ode,general,names,evaluate,factorial);
+        if (!ranks) return stop('The boundary system is undefined or too close to singular to classify');
+        out.conditionRank = ranks.rank; out.augmentedRank = ranks.augmented; out.howMany = ranks.count;
+        if (claim !== undefined && claim !== ranks.count || particular && ranks.count === 'none') {
+          return stop('The stated multiplicity disagrees with the ranks of the boundary system', undefined, true);
+        }
+        if (particular) {
+          const dimension = dimensionAt(particular,{...ode.constants,...vectors[0],x:out.wronskianAt},names,evaluate);
+          if (dimension === null) return stop('The number of independent free constants in the conditioned formula is uncertain');
+          if (dimension !== n-ranks.rank) return stop('The conditioned formula has the wrong number of independent free constants', undefined, true);
+        }
+        out.conditionsChecked = ode.conditions.length;
+        out.conditionReason = ranks.count === 'none' ? 'The boundary equations are inconsistent (coefficient rank ' + ranks.rank +
+          ', augmented rank ' + ranks.augmented + ').' : 'The boundary equations have rank ' + ranks.rank + ' and leave ' + (n-ranks.rank) + ' free constants.';
       }
       out.status = 'verified';
       return out;

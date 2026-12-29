@@ -1024,7 +1024,17 @@
       const values = pivot ? probes.map(v => finite(v) ? Number((v / pivot).toPrecision(8)) : '_').join(',') : display;
       return 'h' + order + '-' + hash(letters.join() + '|' + values);
     }
-    return { ok: true, order, plain: display, tex: tex(L) + '=' + tex(R), renamed, constants, givenConstants, testValues, conditions,
+    // Reuse the reader's affine decomposition with one marker for each derivative.
+    // The first entry is the free term, then the coefficients of y through y^(n).
+    const markers = Array.from({length:order+1}, (_, i) => '@' + i);
+    function markJet(k) {
+      if (k.t === 'der' || k.t === 'var' && k.n === 'y') return {t:'var', n:markers[k.d || 0]};
+      if (!k.a) return k;
+      return {...k, a:markJet(k.a), ...(k.b && {b:markJet(k.b)})};
+    }
+    const marked = markJet(sub(L,R)), affine = linear(marked, markers);
+    const linearCoefficients = affine && [affine[0], ...markers.map(m => linear(marked,[m])[1])].map(plain);
+    return { ok: true, order, plain: display, tex: tex(L) + '=' + tex(R), renamed, constants, givenConstants, testValues, conditions, linearCoefficients,
       initial: [], residual: (x, jet) => evaluate(x, jet, constants).residual,
       residualTerms: (x, jet) => evaluate(x, jet, constants), key };
   }

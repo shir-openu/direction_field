@@ -115,7 +115,9 @@ export function tidy(solution, equation) {
     const variables = letters.concat(names);
     solution.general_solution = { y_of_x_and_C: formulaOrNull(gs.y_of_x_and_C, variables) };
     const p = solution.particular_solution;
-    solution.particular_solution = p ? { latex: String(p.latex || ''), y_of_x: formulaOrNull(p.y_of_x, variables) } : null;
+    solution.particular_solution = p ? { latex: String(p.latex || ''),
+      y_of_x: p.how_many === 'none' && p.y_of_x !== null ? '' : formulaOrNull(p.y_of_x, variables),
+      ...(p.how_many !== undefined && { how_many:p.how_many }) } : null;
   } else solution.general_solution = {
     C_of_x_and_y: formulaOrNull(gs.C_of_x_and_y, letters),
     y_of_x_and_C: formulaOrNull(gs.y_of_x_and_C, letters),
