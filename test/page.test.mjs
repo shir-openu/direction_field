@@ -1019,7 +1019,10 @@ cases.push(async () => {
   const seen=await listed(page);
   expect('33 the actual bundled index typesets each approved row', [seen.all,seen.math,seen.bad],v=>v.join()===[LIST.length,LIST.length,0].join());
   await page.screenshot({path:path.join(SHOTS,'order_10_all_360.png')});
-  for(const name of ['Lagrange','Solvable for p','Solvable for x','Solvable for y','Riccati','Integrating factor (x)','Integrating factor (y)','Integrating factor (xy)',"y'=f(ax+by+c)",'Clairaut']){
+  const firstKinds=['Separable','Linear','Exact','Homogeneous','Substitution','Integrating factor','Bernoulli','Riccati','Lagrange','Solved for x, y or p','Logistic','Initial values','Clairaut'];
+  const firstButtons=await page.$$eval('.ex-filters [aria-label="First order"] button',buttons=>buttons.map(b=>b.textContent).sort());
+  expect('33 only the student-facing first-order methods are offered',firstButtons,got=>got.join()===firstKinds.toSorted().join());
+  for(const name of firstKinds){
     expect('33 first-order filter '+name,await kind(page,name),LIST.filter(r=>r.kinds.includes(name)).length);
   }
   await page.evaluate(()=>document.querySelector('.ex-kinds button.on:not(:first-child)')?.scrollIntoView({block:'nearest',inline:'center'}));
