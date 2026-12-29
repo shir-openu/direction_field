@@ -5,6 +5,9 @@
 //   DAILY_USD_LIMIT               default 50 - both models together
 //   SOLUTION_DAILY_LIMIT          default 20 - solutions a day, everybody together
 //   SOLUTION_DAILY_LIMIT_PER_IP   default 3  - solutions a day for one address
+//   SOLUTION_DAILY_LIMIT_PER_PERSON  default 10 - free solutions a day for one phone, counted by
+//                                 the phone itself. An address says little about a person: on
+//                                 mobile networks hundreds of phones share one.
 //
 // One small JSON file per day, in a private Vercel Blob store that all server instances
 // share. While a solution is being made its highest possible cost is counted; when it is
@@ -27,6 +30,7 @@ import { get, put, BlobPreconditionFailedError } from '@vercel/blob';
 export const DAILY_USD_LIMIT = Number(process.env.DAILY_USD_LIMIT) || 50;
 export const DAILY_LIMIT = Number(process.env.SOLUTION_DAILY_LIMIT) || 20;
 export const DAILY_LIMIT_PER_IP = Number(process.env.SOLUTION_DAILY_LIMIT_PER_IP) || 3;
+export const DAILY_LIMIT_PER_PERSON = Number(process.env.SOLUTION_DAILY_LIMIT_PER_PERSON) || 10;
 
 // Her day, not UTC's.
 export function today(at = new Date()) {

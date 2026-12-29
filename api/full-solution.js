@@ -1,7 +1,8 @@
 // api/full-solution.js - the complete worked solution of the equation on the page.
 //
-//   GET  ?info=1               -> 200 { access: 'free' | 'paid', price }
-//   POST { equation, points }  -> 200 { status: 'done', id, solution, ... }     it is there already
+//   GET  ?info=1               -> 200 { access: 'free' | 'paid', price, daily }   daily: free ones for one person
+//   POST { equation, points, today }     today: how many this phone has started today
+//                              -> 200 { status: 'done', id, solution, ... }     it is there already
 //                                 202 { id, status: 'working', stage }          the work has started
 //        { exercise }          -> 200 { status: 'done', ... }    an exercise of the collection
 //        { ..., licenceKey }      where solutions are paid for; without it: 402
@@ -39,7 +40,7 @@
 
 import { gumroadConfigured, gumroadVerifyLicence } from './_gumroad.js';
 import { begin, look, abandon, ID } from './_flow.js';
-import { DAILY_LIMIT, DAILY_LIMIT_PER_IP, PAID, today, markOf, readDay } from './_ledger.js';
+import { DAILY_LIMIT, DAILY_LIMIT_PER_IP, DAILY_LIMIT_PER_PERSON, PAID, today, markOf, readDay } from './_ledger.js';
 import { accessOf, addressOf, questionIn, cors, price } from './_access.js';
 import { findSolved, fromCollection } from './_solved.js';
 import { ticketName, readTicket, writeTicket, sameQuestion } from './_tickets.js';
@@ -66,7 +67,8 @@ const ALL_GIVEN = 'All the free solutions of today have been given out. Please c
 const KEY_IS_GOOD = ' Your key has not been used up: it works tomorrow as well.';
 const CLOSED = 'The solution service is not switched on yet.';
 const REFUSED = {
-  ip: [429, `You have already had your ${DAILY_LIMIT_PER_IP} free solutions for today. You can ask for more tomorrow.`],
+  person: [429, `You have already had your ${DAILY_LIMIT_PER_PERSON} free solutions for today. You can ask for more tomorrow. The solved exercises are open all the time.`],
+  ip: [429, `From your internet connection ${DAILY_LIMIT_PER_IP} solutions were already asked for today. You can ask for more tomorrow.`],
   all: [429, ALL_GIVEN],
   money: [429, ALL_GIVEN],
   closed: [503, CLOSED],
@@ -86,7 +88,7 @@ export default async function handler(req, res) {
   if (req.method === 'OPTIONS') return res.status(200).end();
   const access = accessOf(req);
 
-  if (req.method === 'GET' && req.query?.info) return res.status(200).json({ access, price: access === 'paid' ? price() : '' });
+  if (req.method === 'GET' && req.query?.info) return res.status(200).json({ access, price: access === 'paid' ? price() : '', ...(access === 'free' ? { daily: DAILY_LIMIT_PER_PERSON } : {}) });
 
   // ---- how does the work stand? ---------------------------------------------------------
   if (req.method === 'GET') {
@@ -127,6 +129,7 @@ export default async function handler(req, res) {
 
     const ready = chosen || await findSolved(eq);
     if (ready) return done(res, ready);
+    if (Number(req.body?.today) >= DAILY_LIMIT_PER_PERSON) return res.status(REFUSED.person[0]).json({ error: REFUSED.person[1] });
     if (flooded()) return res.status(429).json({ error: ALL_GIVEN });
     const r = await begin({ equation: eq, points: pts }, markOf(addressOf(req), today()));
     if (r.refused) {

@@ -684,9 +684,33 @@ cases.push(async () => {
       expect('23 the equation of the link is there', [await page.$eval('#plain', (n) => n.value), /\$4|full solution/i.test(await page.evaluate(() => document.body.innerText))], (v) => v[0] === "y' = x + y" && v[1] === false);
       await page.screenshot({ path: path.join(SHOTS, 'web_from_app.png') });
     }
+    // Passed on with the Share button: the link of the next one is of the same kind.
+    await page.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: (s) => { window.copied = s; return Promise.resolve(); } } }); document.getElementById('shareBtn').click(); });
+    expect('23 ' + query.slice(0, 40) + ': the link that Share gives', await page.evaluate(() => new URL(window.copied).searchParams.get('from')), shop ? null : 'app');
     expect('23 no script error', errors, (e) => e.length === 0);
     await page.close();
   }
+});
+
+// ---------------------------------------------------------------- 24. so many free solutions a day for each phone, counted by the phone
+cases.push(async () => {
+  const day = new Date().toDateString(), daily = { access: 'free', price: '', daily: 10 };
+  const counted = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('df.fullSolution.today')));
+  const open = (more) => openPage({ fixture: 'fixture_linear_tan.json', app: true, query: APP_QUERY, viewport: phone, offer: daily, ...more });
+  let { page, calls } = await open({});
+  await page.waitForSelector('#solutionClock', { timeout: 10000 });
+  expect('24 the first solution of the day', [calls.body.today, await counted(page), (await read(page)).text], (v) => v[0] === 0 && v[1].n === 1 && /Free solutions today: 1 of 10/.test(v[2]) && /usually takes about half a minute/.test(v[2]));
+  await page.close();
+  ({ page, calls } = await open({ kept: { 'df.fullSolution.today': { day, n: 3, last: 'resp_old' } }, answer: (m, c) => m === 'GET' && c.get > 1 ? { status: 200, body: { status: 'failed', error: 'None passed the check.' } } : null }));
+  await page.waitForSelector('#solutionClock', { timeout: 10000 });
+  expect('24 the fourth: the API is told that three were started', [calls.body.today, (await counted(page)).n], (v) => v.join() === '3,4');
+  await page.waitForFunction(() => /None passed the check/.test(document.getElementById('solutionBox').innerText), { timeout: 20000 });
+  expect('24 it came to nothing: it is not counted', (await counted(page)).n, 3);
+  await page.close();
+  ({ page, calls } = await open({ kept: { 'df.fullSolution.today': { day: 'Mon Jan 05 2026', n: 10, last: 'resp_old' } } }));
+  await page.waitForSelector('#solutionClock', { timeout: 10000 });
+  expect('24 on another day the count begins again', [calls.body.today, (await counted(page)).n], (v) => v.join() === '0,1');
+  await page.close();
 });
 
 // A hand-worked boundary problem, through the web checkout fixture and the app bridge.
@@ -714,7 +738,7 @@ cases.push(async () => {
       method === 'POST' && url.endsWith('/api/full-solution') && c.body.licenceKey ? done : null);
     await page.waitForSelector('#eqRendered .katex');
     const canvas = await page.$('#canvas'), instruction = await canvas.evaluate(el => el.getAttribute('aria-label'));
-    expect('24 ' + label + ' discrete drawing instructions', instruction, 'An equation of order 2 has no direction field. Press the gold button for its full solution.');
+    expect('25 ' + label + ' discrete drawing instructions', instruction, 'An equation of order 2 has no direction field. Press the gold button for its full solution.');
     if (await page.$eval('#mobileToggle', el => el.offsetHeight > 0 && !document.getElementById('arrowMode').offsetHeight)) await page.click('#mobileToggle');
     await page.evaluate(async () => { await document.fonts.ready; window.scrollTo(0, 0); });
     await page.screenshot({ path: path.join(SHOTS, 'order_03_' + label + '_before.png') });
@@ -723,8 +747,8 @@ cases.push(async () => {
     await canvas.click();
     await page.$eval('#arrowMode', el => { el.selectedIndex = (el.selectedIndex + 1) % el.options.length; el.dispatchEvent(new Event('change')); });
     const after = await state();
-    expect('24 ' + label + ' points and field image stay fixed', after[0] === before[0] && after[1] === before[1] && after[1].startsWith('data:image/png'), true);
-    expect('24 ' + label + ' all controls are present', await page.evaluate(() =>
+    expect('25 ' + label + ' points and field image stay fixed', after[0] === before[0] && after[1] === before[1] && after[1].startsWith('data:image/png'), true);
+    expect('25 ' + label + ' all controls are present', await page.evaluate(() =>
       ['#p1','#p2','#p3','#arrowMode','#exportPng','#shareBtn','#exercisesBtn','#fullSolutionBtn'].every(s => document.querySelector(s)?.getBoundingClientRect().width > 0)), true);
     // Capture just the local actions the Share and PNG buttons request.
     const exported = await page.evaluate(async () => {
@@ -737,7 +761,7 @@ cases.push(async () => {
       await Promise.resolve();
       return [png, new URL(url).searchParams.get('eq')];
     });
-    expect('24 ' + label + ' PNG and shared equation', exported, v => v[0] && v[1] === equation);
+    expect('25 ' + label + ' PNG and shared equation', exported, v => v[0] && v[1] === equation);
     await page.waitForFunction(() => !document.querySelector('.toast.show'), { timeout: 5000 });
     await page.click('#fullSolutionBtn');
     await page.waitForSelector('#licenceInput', { visible: true });
@@ -745,19 +769,19 @@ cases.push(async () => {
     await page.click('#redeemBtn');
     await page.waitForSelector('#solutionBox .sol-answer', { visible: true });
     const seen = await read(page);
-    expect('24 ' + label + ' device verdict', seen.verdict, verdict);
-    expect('24 ' + label + ' checked particular and typeset steps', seen, v => v.katex > 3 && !v.katexErrors && !v.tables.length && /Conditions checked on your device: 2/.test(v.text));
-    expect('24 ' + label + ' graph points never submitted', calls.body, b => b.equation === equation && !('points' in b));
-    expect('24 ' + label + ' no page errors', errors.length, 0);
+    expect('25 ' + label + ' device verdict', seen.verdict, verdict);
+    expect('25 ' + label + ' checked particular and typeset steps', seen, v => v.katex > 3 && !v.katexErrors && !v.tables.length && /Conditions checked on your device: 2/.test(v.text));
+    expect('25 ' + label + ' graph points never submitted', calls.body, b => b.equation === equation && !('points' in b));
+    expect('25 ' + label + ' no page errors', errors.length, 0);
     await page.screenshot({ path: path.join(SHOTS, 'order_03_' + label + '_solution.png') });
     await page.close();
   }
   const { page, calls, errors } = await openPage({ app: true, viewport: phone, query: query + '&app=1',
     answer: m => m === 'POST' ? done : null });
   await page.waitForSelector('#solutionBox .sol-verdict');
-  expect('24 app bridge gets the same local verdict', (await read(page)).verdict, verdict);
-  expect('24 app bridge ignores graph points', calls.body, b => b.equation === equation && !('points' in b));
-  expect('24 app bridge has no page errors', errors.length, 0);
+  expect('25 app bridge gets the same local verdict', (await read(page)).verdict, verdict);
+  expect('25 app bridge ignores graph points', calls.body, b => b.equation === equation && !('points' in b));
+  expect('25 app bridge has no page errors', errors.length, 0);
   await page.close();
 });
 

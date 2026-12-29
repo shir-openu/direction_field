@@ -470,6 +470,7 @@
     }
     return function (x, y) {
       var F0 = F(x, y, 0), d0 = (F(x, y, EPS) - F(x, y, -EPS)) / (2 * EPS), m = NaN;
+      if (F0 === 0 && !finite(d0)) return 0;      // sqrt(y') = 0: right, and it has no meaning for a slope below 0
       if (finite(F0) && finite(d0) && Math.abs(d0) > 1e-12) m = from(x, y, -F0 / d0);
       for (var k = 0; !finite(m) && k < STARTS.length; k++) m = from(x, y, STARTS[k]);
       return m;
