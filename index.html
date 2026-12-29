@@ -359,9 +359,16 @@
     /* The list of the solved exercises: a search line, the kinds, and one row for each. */
     #solutionBox .ex-back { display: block; margin: 0 48px 8px 0; border: 0; background: none; padding: 4px 0; font: inherit; font-size: 14px; color: #8324c4; text-decoration: underline; cursor: pointer; }
     #exerciseSearch { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid #94a3b8; border-radius: 8px; background: #fff; color: #0f172a; font: inherit; font-size: 16px; }
-    #solutionBox .ex-kinds { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 8px; }
+    #solutionBox .ex-kinds { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
     #solutionBox .ex-kinds button { padding: 6px 12px; border: 1px solid #c4b5d9; border-radius: 999px; background: #fff; color: #4c1d7a; font: inherit; font-size: 13px; cursor: pointer; }
     #solutionBox .ex-kinds button.on { background: #8324c4; border-color: #8324c4; color: #fff; }
+    #solutionBox .ex-search { display: flex; align-items: center; gap: 8px; }
+    #solutionBox .ex-search input { min-width: 0; flex: 1; }
+    #solutionBox .ex-heading { margin: 14px 0 5px; font-size: 15px; font-weight: 700; }
+    @media (max-width: 540px) {
+      #solutionBox .ex-filters .ex-kinds { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 5px; }
+      #solutionBox .ex-kinds button { flex-shrink: 0; }
+    }
     #solutionBox .ex-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; width: 100%; padding: 11px 6px; border: 0; border-top: 1px solid #e2e8f0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
     #solutionBox .ex-row[hidden] { display: none; }
     #solutionBox .ex-row:hover, #solutionBox .ex-row:focus-visible { background: #f5f0fb; }
@@ -1901,13 +1908,14 @@
     // quarters of its size; what is still too wide can be pushed sideways, and its edge says so.
     function fitToScreen() {
       const wide = (n) => n.scrollWidth - n.clientWidth - Math.ceil(n.scrollLeft) > 1;
-      solutionBox.querySelectorAll('.sol-math, .ex-math, .sol-scroll').forEach((n) => {
-        if (!n.classList.contains('sol-scroll')) {
-          n.style.fontSize = '';
-          const part = n.clientWidth / n.scrollWidth;
-          if (part < 1) n.style.fontSize = Math.max(0.75, part * 0.99).toFixed(3) + 'em';
-        }
-        n.classList.toggle('more', wide(n));
+      const nodes = [...solutionBox.querySelectorAll('.sol-math, .ex-math, .sol-scroll')];
+      const scalable = nodes.filter(n => !n.classList.contains('sol-scroll'));
+      scalable.forEach(n => { n.style.fontSize = ''; });
+      const ratios = scalable.map(n => n.clientWidth / n.scrollWidth);
+      scalable.forEach((n,i) => { if (ratios[i] < 1) n.style.fontSize = Math.max(0.75, ratios[i] * 0.99).toFixed(3) + 'em'; });
+      const overflow = nodes.map(wide);
+      nodes.forEach((n,i) => {
+        n.classList.toggle('more', overflow[i]);
         n.onscroll = () => n.classList.toggle('more', wide(n));
       });
     }
@@ -2085,6 +2093,7 @@
       check.problems.forEach((p) => root.appendChild(node('p', 'sol-small', p)));
       root.appendChild(node('div', 'sol-foot',
         (rec.payload.by === 'collection' ? 'From the collection of solved exercises of Shir Sivroni'
+          : /^pool:/.test(rec.payload.id || '') ? 'Solved by the AI and checked by calculation'
           : 'Written by ' + modelName(rec.payload.model) + (rec.payload.effort ? ', reasoning effort ' + rec.payload.effort : '')) +
         '. Everything marked "on your device" was computed here from the equation alone.'));
       root.appendChild(reportBox(rec.equation));
@@ -2331,9 +2340,10 @@
     }
 
     // Starts a solution. Returns 'pay' when the API wants a licence key first.
-    async function startSolution(equation, ode, licenceKey) {
+    async function startSolution(equation, ode, licenceKey, exerciseId) {
       const order = ode ? ode.order : window.DFRead.read(equation).order;
       const body = order > 1 ? { equation } : { equation, points: currentPoints() };
+      if (exerciseId) body.exercise = exerciseId;
       if (!licenceKey) body.today = startedToday().n;
       if (licenceKey) body.licenceKey = licenceKey;
       if (navigator.onLine === false) throw new Error(OFFLINE_START);
@@ -2380,7 +2390,7 @@
     /* ---- paying for a solution ---- */
     // The window holds the equation as it was when it opened: typing another one while the
     // Gumroad tab is open does not change what the student pays for.
-    function showPayWindow(equation, ode, shop) {
+    function showPayWindow(equation, ode, shop, exerciseId) {
       const price = shop.price || offer.price;
       const root = openDialog('Full solution' + (price ? ' - ' + price : ''), false);
       const its = node('div', 'sol-math');
@@ -2425,7 +2435,7 @@
         redeem.disabled = true;
         say('Checking your key ...', true);
         try {
-          const how = await startSolution(equation, ode, key);
+          const how = await startSolution(equation, ode, key, exerciseId);
           if (how === 'pay') throw new Error('That licence key was not recognised. Copy it once more from the receipt, whole.');
           store(STORE_KEY, { key, equation, good: false });
         } catch (e) {
@@ -2438,7 +2448,7 @@
       input.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit(); });
     }
 
-    async function openPayWindow(equation, ode) {
+    async function openPayWindow(equation, ode, exerciseId) {
       const r = await fetch(`${API_BASE}/api/create-checkout`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -2447,7 +2457,7 @@
       const shop = await r.json().catch(() => ({}));
       // Only Gumroad's own address is ever offered as the place to pay.
       if (!r.ok || !/^https:\/\/([a-z0-9-]+\.)?gumroad\.com\//i.test(shop.url || '')) throw new Error(shop.error || 'The payment page could not be opened. Please try again.');
-      showPayWindow(equation, ode, shop);
+      showPayWindow(equation, ode, shop, exerciseId);
     }
 
     // The opening demonstration types and drags a point. It ends here, and the point goes back to
@@ -2459,7 +2469,7 @@
     }
 
     fullSolutionBtn.addEventListener('click', () => { fromList = false; askForSolution(); });
-    async function askForSolution() {
+    async function askForSolution(exerciseId) {
       if (solving) { showWorking(); return; }                 // a solution is on its way: show the wait again
       await endTour();
       if (solving) { showWorking(); return; }
@@ -2468,7 +2478,9 @@
       if (!equation) { showMessage('Type an equation first.', true); return; }
       // Same equation: the solution is already here. It is checked again at the points as
       // they are now - moving a point costs nothing.
-      if (lastSolution && lastSolution.equation === equation) { show(lastSolution); tellApp('ready'); return; }
+      if (lastSolution && lastSolution.equation === equation && (!exerciseId || lastSolution.payload.id === 'pool:'+exerciseId)) {
+        show(lastSolution); tellApp('ready'); return;
+      }
       // What is only half typed, or no equation of the first order, is said at once. A sign or a
       // function this page does not know is no reason to refuse: the AI may well know it.
       const r = window.DFRead.read(equation);
@@ -2477,8 +2489,8 @@
       fullSolutionBtn.disabled = true;
       showMessage('One moment ...', false);
       try {
-        if (inApp) { if (await startSolution(equation, ode, '') === 'pay') notInApp(); }
-        else if (offer.access === 'paid' || await startSolution(equation, ode, '') === 'pay') await openPayWindow(equation, ode);
+        if (inApp) { if (await startSolution(equation, ode, '', exerciseId) === 'pay') notInApp(); }
+        else if (offer.access === 'paid' || await startSolution(equation, ode, '', exerciseId) === 'pay') await openPayWindow(equation, ode, exerciseId);
       } catch (e) {
         showMessage(e.message, true, e.title);
       } finally {
@@ -2510,39 +2522,66 @@
 
       const search = node('input');
       search.id = 'exerciseSearch'; search.type = 'search'; search.spellcheck = false; search.autocomplete = 'off';
-      search.placeholder = 'Search: sin, y^2, Bernoulli, or a whole equation';
+      search.placeholder = 'Search equations or methods';
       search.setAttribute('aria-label', 'Search in the solved exercises');
-      root.appendChild(search);
-
-      const chips = root.appendChild(node('div', 'ex-kinds'));
+      const searchBar = root.appendChild(node('div','ex-search'));
+      searchBar.appendChild(search);
+      const groups = [
+        {title:'First order', items:exercises.filter(it => !(it.order > 1))},
+        {title:'Second order and higher', items:exercises.filter(it => it.order > 1)}
+      ].filter(g => g.items.length);
+      const buttons = [];
       let kind = '';
-      const kinds = [...new Set(exercises.flatMap((it) => it.kinds))];
-      [''].concat(kinds).forEach((k) => {
+      function addChip(chips,k) {
         const chip = chips.appendChild(node('button', k ? '' : 'on', k || 'All'));
         chip.type = 'button';
+        chip.setAttribute('aria-pressed', String(!k));
+        buttons.push([chip,k]);
         chip.addEventListener('click', () => {
           kind = k;
-          [...chips.children].forEach((c) => c.classList.toggle('on', c === chip));
+          for (const [button,word] of buttons) {
+            button.classList.toggle('on', word === kind);
+            button.setAttribute('aria-pressed', String(word === kind));
+          }
           filter();
         });
-      });
+      }
+      addChip(searchBar.appendChild(node('div','ex-kinds')), '');
+      const filters = root.appendChild(node('div','ex-filters'));
+      for (const group of groups) {
+        filters.appendChild(node('h3','ex-heading',group.title));
+        const chips = filters.appendChild(node('div','ex-kinds'));
+        chips.setAttribute('role','group');
+        chips.setAttribute('aria-label',group.title);
+        for (const word of new Set(group.items.flatMap(it => it.kinds))) addChip(chips,word);
+      }
       const none = root.appendChild(node('p', '', 'No exercise like this is in the list. ' + (inApp ? 'Go back to the drawing, type your equation' : 'Close this window, type your equation') + ' and press the gold button: the AI solves it.'));
-      const rows = exercises.map((it) => {
-        const row = root.appendChild(node('button', 'ex-row'));
-        row.type = 'button';
-        row.appendChild(mathInto(node('span', 'ex-math'), it.tex + (it.cond ? ',\\quad ' + it.cond : ''), false));
-        row.appendChild(node('span', 'ex-kind', it.kinds.join(', ')));
-        row.addEventListener('click', () => openExercise(it));
-        return row;
-      });
+      for (const group of groups) {
+        const section = group.section = node('section','ex-section');
+        section.appendChild(node('h3','ex-heading',group.title));
+        group.rows = group.items.map(it => {
+          const row = section.appendChild(node('button','ex-row'));
+          row.type = 'button';
+          row.appendChild(mathInto(node('span','ex-math'), it.tex + (it.cond ? ',\\quad ' + it.cond : ''), false));
+          row.appendChild(node('span','ex-kind',it.kinds.join(', ')));
+          row.addEventListener('click',() => openExercise(it));
+          return {row,it,description:flat([it.eq,...it.kinds,group.title].join('|'))};
+        });
+        root.appendChild(section);
+      }
       function filter() {
         const words = search.value.trim(), text = flat(words), r = words ? window.DFRead.read(words) : null, key = r && r.ok ? r.key() : null;
         let shown = 0;
-        exercises.forEach((it, i) => {
-          const found = !text || (key && key === it.key) || flat(it.eq).includes(text) || flat(it.kinds.join(' ')).includes(text);
-          rows[i].hidden = !found || (kind && !it.kinds.includes(kind));
-          if (!rows[i].hidden) shown++;
-        });
+        for (const group of groups) {
+          let matches=0;
+          for (const {row,it,description} of group.rows) {
+            const found = (!text || key && key === it.key || description.includes(text)) && (!kind || it.kinds.includes(kind));
+            row.hidden = !found;
+            if (found) matches++;
+          }
+          group.section.hidden = !matches;
+          shown += matches;
+        }
         none.hidden = shown > 0;
       }
       search.addEventListener('input', filter);
@@ -2557,7 +2596,7 @@
       putEquation(it.eq);
       const r = compileOde(it.eq);
       tellApp('exercise ' + JSON.stringify({ eq: it.draw || it.eq, at: (r && r.initial[0]) || null }));
-      askForSolution();
+      askForSolution(r && r.order > 1 ? it.id : undefined);
     }
     document.getElementById('exercisesBtn').addEventListener('click', showExercises);
 

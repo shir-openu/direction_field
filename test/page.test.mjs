@@ -44,7 +44,7 @@ const browser = await puppeteer.launch({ executablePath: EXE, headless: 'new', a
 
 // A page with the API answered from a fixture. answer(calls) may return a whole response to
 // stand in for the usual one.
-async function openPage({ fixture, pollsBeforeDone = 2, viewport, theme, answer, offer = { access: 'free', price: '' }, query = '', app = false, kept = {}, context }) {
+async function openPage({ fixture, pollsBeforeDone = 2, viewport, theme, answer, offer = { access: 'free', price: '' }, query = '', app = false, kept = {}, context, catalog }) {
   // A context of its own: nothing that is kept on the device is shared between the cases.
   const page = await (context || await browser.createBrowserContext()).newPage();
   if (viewport) await page.setViewport(viewport);
@@ -58,6 +58,7 @@ async function openPage({ fixture, pollsBeforeDone = 2, viewport, theme, answer,
   await page.setRequestInterception(true);
   page.on('request', (req) => {
     const url = req.url();
+    if (catalog && url === base+'/exercises.json') return req.respond({status:200,contentType:'application/json',body:JSON.stringify(catalog)});
     const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type, X-Direction-Field-App', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' };
     if (url.startsWith('https://direction-field.vercel.app/api/')) {
       if (req.method() === 'OPTIONS') return req.respond({ status: 200, headers: cors });
@@ -929,6 +930,57 @@ cases.push(async () => {
       ([text,posts]) => text.includes(status===404 ? 'Unknown job' : 'Daily limit') && posts===1);
     await page.close();
   }
+});
+
+cases.push(async () => {
+  const {publicRow}=await import('../tools/build-collection.mjs');
+  const candidates=JSON.parse(readFileSync(path.join(ROOT,'tools/higher-order-exercises.json'),'utf8'));
+  const higher=candidates.map((c,i)=>publicRow(c,'h'+String(i+1).padStart(3,'0')));
+  const catalog={items:[...LIST.filter(r=>!(r.order>1)),...higher]};
+  const modelAnswer={status:'done',id:'pool:h001',by:'astra',model:'fixture-model',effort:'fixture-effort',second:null,
+    equation:candidates[0].eq,solution:{classification:'Linear homogeneous equation.',steps:[],has_closed_form:true,
+      general_solution:{y_of_x_and_C:'C1*exp(-3*x)+C2*exp(-4*x)'},final_answer:{latex:'y=C_1 e^{-3x}+C_2 e^{-4x}'},singular_solutions:[]}};
+  const {page,calls,errors}=await openPage({...trial,query:'?app=1&list=1#DF-Test',viewport:{...phone,width:360,height:800,deviceScaleFactor:1},
+    catalog,answer:m=>m==='POST'?{status:200,body:modelAnswer}:null});
+  await page.waitForSelector('.ex-section:nth-last-child(1) .ex-row');
+  await page.evaluate(()=>document.fonts.ready);
+  const layout=await page.evaluate(async()=>{
+    const start=performance.now();
+    document.getElementById('exercisesBtn').click();
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    const sections=[...document.querySelectorAll('.ex-section')];
+    return {openMs:Math.round(performance.now()-start),titles:sections.map(s=>s.querySelector('h3').textContent),
+      counts:sections.map(s=>s.querySelectorAll('.ex-row').length),chips:[...document.querySelectorAll('.ex-filters [role=group]')].map(s=>s.getAttribute('aria-label')),
+      overflow:document.documentElement.scrollWidth-document.documentElement.clientWidth,
+      clipped:[...sections[1].querySelectorAll('.ex-math')].filter(n=>n.scrollWidth-n.clientWidth>1).length};
+  });
+  expect('32 both labeled row and filter groups at 360 pixels',layout,v=>v.counts.join()==='87,48' && v.titles.join()==='First order,Second order and higher' && v.chips.join()===v.titles.join());
+  expect('32 all 135 formulas are typeset without page overflow or higher-row clipping',[await listed(page),layout],([s,l])=>s.math===135 && s.bad===0 && l.overflow===0 && l.clipped===0);
+  await page.screenshot({path:path.join(SHOTS,'order_07_list_first_360.png')});
+  const times=await page.evaluate(()=>{
+    const input=document.getElementById('exerciseSearch'), times=[];
+    for (const words of ['sin','y','Frobenius','x','Second order','']) {
+      const before=performance.now();input.value=words;input.dispatchEvent(new Event('input',{bubbles:true}));
+      document.getElementById('solutionBox').getBoundingClientRect();times.push(performance.now()-before);
+    }
+    return times.map(Math.round);
+  });
+  console.log('LIST_MEASURE warm_open_ms='+layout.openMs+' max_filter_ms='+Math.max(...times)+' width=360 rows=135');
+  await searchFor(page,'sin');
+  expect('32 one search finds exercises in both sections',await page.$$eval('.ex-section:not([hidden])',s=>s.length),2);
+  await searchFor(page,'');
+  expect('32 the Frobenius chip matches both singular exercises',await kind(page,'Frobenius'),2);
+  await kind(page,'All');
+  const n=await searchFor(page,'Second order');
+  expect('32 the requested higher-order group can be found by name',n,48);
+  await page.screenshot({path:path.join(SHOTS,'order_07_list_higher_360.png')});
+  await page.click('.ex-row:not([hidden])');
+  await page.waitForSelector('.sol-foot',{timeout:10000});
+  const messages=await page.evaluate(()=>window.news);
+  expect('32 build 26 receives its supported higher-order equation with no graph point',JSON.parse(messages.find(s=>s.startsWith('exercise ')).slice(9)),v=>v.eq===candidates[0].eq && v.at===null);
+  expect('32 the exercise opens by collection ID and credits the AI',[(await read(page)).foot,calls.body,calls.post,await dailyCount(page)],([foot,body,post,count])=>foot.includes('Solved by the AI and checked by calculation') && !foot.includes('Shir Sivroni') && body.exercise==='h001' && post===1 && count===0);
+  expect('32 higher-order list has no page errors',errors.length,0);
+  await page.close();
 });
 
 const ONLY = Number(process.env.CASE) || 0;        // CASE=12: that one alone
