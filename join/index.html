@@ -25,8 +25,9 @@
  .shots img{width:0;flex:1;height:auto;border-radius:10px;border:1px solid #24304a}
  .card{background:#121a2e;border:1px solid #24304a;border-radius:14px;padding:1.1rem 1.1rem 1.2rem;margin:1.2rem 0}
  label{display:block;font-weight:600;margin:.8rem 0 .25rem}
- input[type=email],input[type=tel],select{width:100%;font:inherit;color:#e8edf5;background:#0b1120;border:1px solid #3b4a68;border-radius:10px;padding:.7rem .8rem;min-height:3rem}
- input:focus,select:focus,button:focus-visible,li a:focus-visible{outline:3px solid #60a5fa;outline-offset:1px}
+ input[type=email],input[type=tel],select,textarea{width:100%;font:inherit;color:#e8edf5;background:#0b1120;border:1px solid #3b4a68;border-radius:10px;padding:.7rem .8rem;min-height:3rem}
+ textarea{display:block;resize:vertical;line-height:1.4}
+ input:focus,select:focus,textarea:focus,button:focus-visible,li a:focus-visible{outline:3px solid #60a5fa;outline-offset:1px}
  .tick{display:flex;gap:.7rem;align-items:flex-start;font-weight:400;margin-top:1rem}
  .tick input{width:1.35rem;height:1.35rem;flex:none;margin:.2rem 0 0}
  .gold{display:block;width:100%;border:0;cursor:pointer;font:inherit;font-weight:700;border-radius:12px;padding:.9rem 1.1rem;margin-top:1.1rem;color:#1c1503;background:linear-gradient(#f6c945,#c98f0a)}
@@ -36,6 +37,11 @@
  ol{list-style:none;margin:1rem 0;padding:0;display:grid;gap:.7rem}
  li a{display:flex;align-items:center;gap:.9rem;text-decoration:none;border-radius:12px;padding:.85rem 1.1rem;font-weight:700;color:#1c1503;background:linear-gradient(#f6c945,#c98f0a)}
  li a span{flex:none;width:1.9rem;height:1.9rem;border-radius:50%;background:#1c1503;color:#f6c945;text-align:center;line-height:1.9rem}
+ .practice{padding:.8rem 0 0;border-top:1px solid #3b4a68}
+ .practice strong{display:flex;gap:.7rem;align-items:baseline}
+ .practice textarea{margin:.55rem 0}
+ #copyEquation{font:inherit;font-weight:600;border:1px solid #6986ad;border-radius:9px;padding:.45rem .85rem;color:#e8edf5;background:#203251;cursor:pointer}
+ #copyStatus{display:inline-block;margin-left:.4rem}
  .small{color:#a9b6ca;font-size:.95rem}
  .ask{border-left:4px solid #f59e0b;padding:.2rem 1rem;margin:1.2rem 0}
  [hidden]{display:none!important}
@@ -63,6 +69,8 @@
 <option value="exam">Preparing for GATE, IIT JAM or CSIR NET</option>
 <option value="other">Something else</option>
 </select>
+<label for="equation">A differential equation from your course</label>
+<textarea id="equation" rows="2" required placeholder="y'' + 4y = sin 2x" autocapitalize="none" spellcheck="false"></textarea>
 <div class="nobody" aria-hidden="true"><input type="text" id="website" tabindex="-1" autocomplete="off"></div>
 <label class="tick" for="adult"><input type="checkbox" id="adult"><span>I am 18 or older. My e-mail and phone number may be kept for this test, and for nothing else (<a href="../privacy.html#join" target="_blank" rel="noopener">privacy</a>).</span></label>
 <button class="gold" id="send">Send and get the app</button>
@@ -75,6 +83,9 @@
 <li><a href="https://groups.google.com/g/ode-direction-field-testers/about" target="_blank" rel="noopener"><span>1</span>Join the group</a></li>
 <li><a href="https://play.google.com/apps/testing/com.shirsivroni.direction_field" target="_blank" rel="noopener"><span>2</span>Become a tester</a></li>
 <li><a href="https://play.google.com/store/apps/details?id=com.shirsivroni.direction_field" target="_blank" rel="noopener"><span>3</span>Install the app</a></li>
+<li class="practice"><strong><span>4</span> Open the app, paste your equation and press the gold button</strong>
+<div id="ownEquation" hidden><textarea id="savedEquation" rows="2" readonly aria-label="Your course equation"></textarea>
+<button id="copyEquation" type="button">Copy the equation</button><span id="copyStatus" class="small" role="status"></span></div></li>
 </ol>
 <p class="small">Use the Google account of your phone in all three, and come back to this page after each. On the page of the group press "Join group" and confirm. If Google Play does not find the app yet, wait a few minutes and press 3 again.</p>
 </section>
@@ -84,20 +95,37 @@
 <div class="ask">What we ask: solve your own exercises with it during the next two weeks, stay registered for 14 days, and tell us with the Feedback button in the app what works and what does not.</div>
 <p class="small">For Android phones. The solutions are written by AI and can contain mistakes. <a href="../privacy.html">Privacy</a></p>
 </main>
-<script>
+<script type="module">
+import {courseEquation,equationError} from './equation.js';
 (function () {
   const API = 'https://direction-field.vercel.app/api/join', KEPT = 'df.join.sent';
+  const EQUATION = 'df.join.equation';
   const $ = (id) => document.getElementById(id);
-  const showSteps = () => { $('form').hidden = true; $('steps').hidden = false; };
-  try { if (localStorage.getItem(KEPT)) showSteps(); } catch (e) { /* private mode: the form is shown again */ }
+  const showSteps = (equation) => {
+    $('savedEquation').value=equation || '';
+    $('ownEquation').hidden=!equation;
+    $('form').hidden=true; $('steps').hidden=false;
+  };
+  try { if (localStorage.getItem(KEPT)) showSteps(courseEquation(localStorage.getItem(EQUATION))); } catch (e) { /* private mode */ }
+  $('copyEquation').addEventListener('click',async ()=>{
+    const field=$('savedEquation');
+    try {
+      await navigator.clipboard.writeText(field.value);
+      $('copyStatus').textContent='Copied.';
+    } catch {
+      field.focus(); field.select();
+      $('copyStatus').textContent='Equation selected. Use Copy on your device.';
+    }
+  });
 
   $('form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const wrong = $('wrong'), send = $('send');
-    const body = { email: $('email').value, phone: $('phone').value, study: $('study').value, adult: $('adult').checked, website: $('website').value };
+    const body = { email: $('email').value, phone: $('phone').value, study: $('study').value, equation: courseEquation($('equation').value), adult: $('adult').checked, website: $('website').value };
     const missing = !/^\S+@\S+\.\S+$/.test(body.email.trim()) ? ['email', 'Please write the e-mail address of the Google account on your phone.']
       : body.phone.replace(/\D/g, '').length < 8 ? ['phone', 'Please write your phone number.']
       : !body.study ? ['study', 'Please choose what you study.']
+      : !body.equation ? ['equation', equationError]
       : !body.adult ? ['adult', 'The test is for people who are 18 or older. Please tick the box.'] : null;
     wrong.textContent = missing ? missing[1] : '';
     if (missing) { $(missing[0]).focus(); return; }
@@ -106,8 +134,8 @@
       const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const answer = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(answer.error || '');
-      try { localStorage.setItem(KEPT, '1'); } catch (err) { /* nothing lost */ }
-      showSteps(); $('steps').focus(); $('steps').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      try { localStorage.setItem(EQUATION, body.equation); localStorage.setItem(KEPT, '1'); } catch (err) { /* show the equation for this visit */ }
+      showSteps(body.equation); $('steps').focus(); $('steps').scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (err) {
       wrong.textContent = err instanceof TypeError || !err.message ? 'The form could not be sent. Please check your connection and try again.' : err.message;
     }
