@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<!-- join/index.html - the page for students who join the test of the phone app: a short form, then
+     three presses. The form goes to api/join.js, which seals it; only the owner's computer can open it.
+     2026-12-29. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>ODE Direction Field - free Android app for differential equations</title>
+<meta name="description" content="Type a differential equation and get its direction field and the full solution, step by step. Free for students who join the test.">
+<meta property="og:title" content="Differential equations, step by step - free Android app">
+<meta property="og:description" content="Type an equation and get the full solution with every step and a check. Free for students who join the test.">
+<meta property="og:image" content="https://shir-openu.github.io/direction_field/join/full_solution.webp">
+<style>
+ *{box-sizing:border-box}
+ body{margin:0;background:#0b1120;color:#e8edf5;font:17px/1.6 "Segoe UI",Roboto,Arial,sans-serif}
+ main{max-width:34rem;margin:0 auto;padding:1.4rem 1.2rem 3rem}
+ .name{font-weight:700;font-size:1.15rem;background:linear-gradient(90deg,#60a5fa,#f59e0b,#34d399);-webkit-background-clip:text;background-clip:text;color:transparent}
+ h1{font-size:1.65rem;line-height:1.25;margin:1.1rem 0 .5rem}
+ h2{font-size:1.2rem;margin:0 0 .4rem}
+ p{margin:.5rem 0}
+ a{color:#93c5fd}
+ .shots{display:flex;align-items:flex-start;gap:.6rem;margin:1.1rem 0}
+ .shots img{width:0;flex:1;height:auto;border-radius:10px;border:1px solid #24304a}
+ .card{background:#121a2e;border:1px solid #24304a;border-radius:14px;padding:1.1rem 1.1rem 1.2rem;margin:1.2rem 0}
+ label{display:block;font-weight:600;margin:.8rem 0 .25rem}
+ input[type=email],input[type=tel],select{width:100%;font:inherit;color:#e8edf5;background:#0b1120;border:1px solid #3b4a68;border-radius:10px;padding:.7rem .8rem;min-height:3rem}
+ input:focus,select:focus,button:focus-visible,li a:focus-visible{outline:3px solid #60a5fa;outline-offset:1px}
+ .tick{display:flex;gap:.7rem;align-items:flex-start;font-weight:400;margin-top:1rem}
+ .tick input{width:1.35rem;height:1.35rem;flex:none;margin:.2rem 0 0}
+ .gold{display:block;width:100%;border:0;cursor:pointer;font:inherit;font-weight:700;border-radius:12px;padding:.9rem 1.1rem;margin-top:1.1rem;color:#1c1503;background:linear-gradient(#f6c945,#c98f0a)}
+ .gold:disabled{opacity:.6;cursor:default}
+ .wrong{color:#fca5a5;font-weight:600;min-height:1.6em;margin:.6rem 0 0}
+ .nobody{position:absolute;left:-9999px}
+ ol{list-style:none;margin:1rem 0;padding:0;display:grid;gap:.7rem}
+ li a{display:flex;align-items:center;gap:.9rem;text-decoration:none;border-radius:12px;padding:.85rem 1.1rem;font-weight:700;color:#1c1503;background:linear-gradient(#f6c945,#c98f0a)}
+ li a span{flex:none;width:1.9rem;height:1.9rem;border-radius:50%;background:#1c1503;color:#f6c945;text-align:center;line-height:1.9rem}
+ .small{color:#a9b6ca;font-size:.95rem}
+ .ask{border-left:4px solid #f59e0b;padding:.2rem 1rem;margin:1.2rem 0}
+ [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<div class="name">ODE Direction Field</div>
+<h1>Differential equations, step by step</h1>
+<p>An Android app for university mathematics. Type a first-order equation and see its direction field, or an equation of higher order, and get the full solution with every step and a check. More than 80 solved exercises are inside.</p>
+<p><b>Free for students who join the test: 10 full solutions a day.</b></p>
+
+<form class="card" id="form" novalidate>
+<h2>Get the app</h2>
+<label for="email">E-mail of the Google account on your phone</label>
+<input type="email" id="email" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" maxlength="140">
+<label for="phone">Phone number</label>
+<input type="tel" id="phone" autocomplete="tel" inputmode="tel" placeholder="+91" maxlength="24">
+<label for="study">What do you study?</label>
+<select id="study">
+<option value="">Choose</option>
+<option value="btech">B.Tech / B.E.</option>
+<option value="bsc">B.Sc.</option>
+<option value="msc">M.Sc.</option>
+<option value="exam">Preparing for GATE, IIT JAM or CSIR NET</option>
+<option value="other">Something else</option>
+</select>
+<div class="nobody" aria-hidden="true"><input type="text" id="website" tabindex="-1" autocomplete="off"></div>
+<label class="tick" for="adult"><input type="checkbox" id="adult"><span>I am 18 or older. My e-mail and phone number may be kept for this test, and for nothing else (<a href="../privacy.html#join" target="_blank" rel="noopener">privacy</a>).</span></label>
+<button class="gold" id="send">Send and get the app</button>
+<p class="wrong" id="wrong" role="alert"></p>
+</form>
+
+<section class="card" id="steps" hidden tabindex="-1">
+<h2>Thank you. Three presses and the app is yours</h2>
+<ol>
+<li><a href="@@GROUP@@" target="_blank" rel="noopener"><span>1</span>Join the group</a></li>
+<li><a href="https://play.google.com/apps/testing/com.shirsivroni.direction_field" target="_blank" rel="noopener"><span>2</span>Become a tester</a></li>
+<li><a href="https://play.google.com/store/apps/details?id=com.shirsivroni.direction_field" target="_blank" rel="noopener"><span>3</span>Install the app</a></li>
+</ol>
+<p class="small">Use the Google account of your phone in all three, and come back to this page after each. If Google Play does not find the app yet, wait a few minutes and press 3 again.</p>
+</section>
+
+<div class="shots"><img src="drawing.webp" width="480" height="1067" alt="A direction field with three solution curves"><img src="full_solution.webp" width="480" height="1067" alt="A full solution, step by step"><img src="solved_exercises.webp" width="480" height="1067" alt="The list of solved exercises"></div>
+
+<div class="ask">What we ask: solve your own exercises with it during the next two weeks, stay registered for 14 days, and tell us with the Feedback button in the app what works and what does not.</div>
+<p class="small">For Android phones. The solutions are written by AI and can contain mistakes. <a href="../privacy.html">Privacy</a></p>
+</main>
+<script>
+(function () {
+  const API = 'https://direction-field.vercel.app/api/join', KEPT = 'df.join.sent';
+  const $ = (id) => document.getElementById(id);
+  const showSteps = () => { $('form').hidden = true; $('steps').hidden = false; };
+  try { if (localStorage.getItem(KEPT)) showSteps(); } catch (e) { /* private mode: the form is shown again */ }
+
+  $('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const wrong = $('wrong'), send = $('send');
+    const body = { email: $('email').value, phone: $('phone').value, study: $('study').value, adult: $('adult').checked, website: $('website').value };
+    const missing = !/^\S+@\S+\.\S+$/.test(body.email.trim()) ? ['email', 'Please write the e-mail address of the Google account on your phone.']
+      : body.phone.replace(/\D/g, '').length < 8 ? ['phone', 'Please write your phone number.']
+      : !body.study ? ['study', 'Please choose what you study.']
+      : !body.adult ? ['adult', 'The test is for people who are 18 or older. Please tick the box.'] : null;
+    wrong.textContent = missing ? missing[1] : '';
+    if (missing) { $(missing[0]).focus(); return; }
+    send.disabled = true; send.textContent = 'Sending...';
+    try {
+      const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const answer = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(answer.error || '');
+      try { localStorage.setItem(KEPT, '1'); } catch (err) { /* nothing lost */ }
+      showSteps(); $('steps').focus(); $('steps').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (err) {
+      wrong.textContent = err instanceof TypeError || !err.message ? 'The form could not be sent. Please check your connection and try again.' : err.message;
+    }
+    send.disabled = false; send.textContent = 'Send and get the app';
+    if (!$('form').hidden) send.focus();
+  });
+})();
+</script>
+</body>
+</html>
