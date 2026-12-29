@@ -700,6 +700,37 @@
     return null;
   }
 
+  function regularAtInitial(ode, particular, names, derivatives) {
+    const data=ode.conditions, n=ode.order;
+    if (!particular || constantDegree(particular,names) || !ode.singleHighest ||
+        new Set(data.map(c=>c.x)).size!==1 || !names.every((_,d)=>data.some(c=>c.d===d))) return false;
+    const x=data[0].x, jet=derivatives(particular,{...ode.constants,x});
+    if (!jet.every(finite)) return false;
+    const markers=jet.map((_,d)=>'__jet'+d);
+    const env={...ode.constants,x,...Object.fromEntries(markers.map((v,d)=>[v,jet[d]]))}, differential=taylor(1);
+    let leading=0, scale=0;
+    for (const [text,sign] of ode.residualExpressions()) {
+      const expr=parseFormula(text,['x',...Object.keys(ode.constants),...markers]);
+      for (const variable of ['x',...markers]) {
+        const term=differential(expr,env,variable), slope=term.c?.[0] ?? 0;
+        if (!term.v.every(finite) || !finite(slope)) return false;
+        if (variable===markers[n]) { leading+=sign*slope; scale+=Math.abs(slope); }
+      }
+    }
+    return Math.abs(leading)>64*Number.EPSILON*scale;
+  }
+
+  // Older answers sometimes use C1 for a single equilibrium, then explicitly
+  // bind C1 to its printed numeric value. A genuinely free C1 stays free.
+  function initialCaseFormula(branch) {
+    const formula=branch?.y_of_x, variable=/^C([1-9]\d*)$/.exec(formula || '');
+    if (!variable) return formula;
+    const printed=/^\s*y(?:\(x\))?\s*=\s*([+-]?\d+(?:\.\d+)?)\.?\s*$/.exec(branch.latex || '');
+    if (!printed) return formula;
+    const binding=/(?:^|[\s$(])C_?(?:\{(\d+)\}|(\d+))\s*=\s*([+-]?\d+(?:\.\d+)?)(?=\s*(?:\\\)|\$|[,;]|\.(?:\s|$)|$))/.exec(branch.explanation || '');
+    return binding && (binding[1] || binding[2])===variable[1] && Number(binding[3])===Number(printed[1]) ? printed[1] : formula;
+  }
+
   function verifyHigher(ode, solution, view) {
     const n = ode.order, evaluate = taylor(n), params = Object.keys(ode.constants);
     const names = Array.from({ length: n }, (_, i) => 'C' + (i+1));
@@ -712,14 +743,9 @@
       return out;
     }
     const series=solution?.general_solution?.series;
-    if (!solution || (solution.has_closed_form === false && series == null) || !solution.general_solution?.y_of_x_and_C) {
-      return stop('There is no explicit closed-form general solution to differentiate');
-    }
+    if (!solution) return stop('There is no solution to check');
     try {
-      const formula = solution.general_solution.y_of_x_and_C;
       const variables = ['x', ...names, ...params];
-      const general = parseFormula(formula, variables, formulaLimit(series));
-      out.formulas.y = formula;
       const claim = solution.particular_solution?.how_many;
       const conditioned = solution.particular_solution?.y_of_x;
       const particular = conditioned ? parseFormula(conditioned, variables, formulaLimit(series)) : null;
@@ -727,10 +753,32 @@
       if (solution.particular_solution && !ode.conditions.length) return stop('A conditioned solution was given without any typed conditions');
       if (claim === 'none' && conditioned !== null) return stop('A claim of no solution must have a null formula');
       if (ode.conditions.length && !particular && claim !== 'none') return stop('The particular solution needs an explicit formula');
-      const singularTrees = [];
+      const factorial = [1];
+      for (let i = 1; i <= n; i++) factorial.push(i * factorial[i-1]);
+      function derivatives(tree, env) { return evaluate(tree, env).v.map((v, i) => v * factorial[i]); }
+      const regularInitial=claim==='one' && regularAtInitial(ode,particular,names,derivatives);
+      function keepCheckingFamily(problem) {
+        if (!regularInitial || problem.status==='mismatch') return false;
+        out.generalUnchecked ??= problem.why;
+        out.why=''; delete out.x;
+        return true;
+      }
+      function readCase(source,missing,limit) {
+        if (!source) { stop(missing); return null; }
+        try { return parseFormula(source,variables,limit); }
+        catch (e) { stop('The formula could not be checked: '+e.message); return null; }
+      }
+      const formula=solution.general_solution?.y_of_x_and_C;
+      const general=readCase(!regularInitial && solution.has_closed_form===false && series==null ? null:formula,
+        'There is no explicit closed-form general solution to differentiate',formulaLimit(series));
+      if (general) out.formulas.y=formula;
+      else if (!keepCheckingFamily(out)) return out;
+      const singularTrees=[], unreadableCases=[];
       for (const branch of solution.singular_solutions || []) {
-        if (!branch?.y_of_x) return stop('A singular solution has no explicit formula to differentiate');
-        singularTrees.push(parseFormula(branch.y_of_x, variables));
+        const tree=readCase(regularInitial ? initialCaseFormula(branch) : branch?.y_of_x,'A singular solution has no explicit formula to differentiate');
+        unreadableCases.push(tree ? null : out.why);
+        if (!tree && !keepCheckingFamily(out)) return out;
+        singularTrees.push(tree);
       }
       // If the written answer explicitly splits on integration constants, each of
       // those cases needs a program formula. Parameter regimes of a linear ODE
@@ -738,13 +786,11 @@
       const displayedCases=/\\begin\{cases\}([\s\S]*?)\\end\{cases\}/.exec(solution.final_answer?.latex || '');
       if (!ode.linearCoefficients && displayedCases) {
         const caseRows=displayedCases[1].split(/\\\\(?:\[[^\]]*\])?/).filter(row=>/&[^&]*C_?\{?\d/.test(row));
-        if (caseRows.length>1+singularTrees.length) return stop('The written family lists more integration-constant cases than there are program formulas');
+        if (caseRows.length>Number(!!general)+singularTrees.filter(Boolean).length &&
+            !keepCheckingFamily(stop('The written family lists more integration-constant cases than there are program formulas'))) return out;
       }
       const vectors = Array.from({ length: 4 }, (_, i) => Object.fromEntries(names.map((name, j) =>
         [name, Math.sin((i+1.25)*(j+1.7)) + (i-1.5)*0.23])));
-      const factorial = [1];
-      for (let i = 1; i <= n; i++) factorial.push(i * factorial[i-1]);
-      function derivatives(tree, env) { return evaluate(tree, env).v.map((v, i) => v * factorial[i]); }
       function checkValues(x, values, what, stats) {
         if (!values.every(finite)) return false;
         const { residual, scale } = ode.residualTerms(x, values);
@@ -819,21 +865,42 @@
         }
         return stats;
       }
-      if (series == null) {
-        for (const [tree,label] of [[general,'The general solution'],[particular,'The particular solution']]) {
-          if (!tree) continue;
-          const result=checkCase(tree,label,tree===general);
-          if (result.problem) return result.problem;
-        }
-      } else {
-        const problem=checkSeries(ode,series,general,particular,names,vectors,evaluate,derivatives,out,stop);
-        if (problem) return problem;
+      let particularIsSeries=false;
+      if (general) {
+        let problem;
+        try {
+          if (series==null) problem=checkCase(general,'The general solution',true).problem;
+          else {
+            // A truncated particular can use the series test. An exact IVP
+            // formula such as 1/(1-x) needs direct substitution instead.
+            let seriesPart=particular;
+            if (regularInitial) {
+              seriesPart=null;
+              if (constantDegree(general,names)<=1) {
+                try { polynomial(particular,ode.constants,series.about); seriesPart=particular; }
+                catch { /* the particular is not a finite expansion */ }
+              }
+            }
+            problem=checkSeries(ode,series,general,seriesPart,names,vectors,evaluate,derivatives,out,stop);
+            if (!problem && regularInitial && constantDegree(general,names)>1)
+              problem=stop('The coefficients of the general series are not linear in the integration constants');
+            particularIsSeries=!!seriesPart && !problem;
+          }
+        } catch (e) { problem=stop('The general formula could not be checked: '+e.message); }
+        if (problem && !keepCheckingFamily(problem)) return out;
+      }
+      if (particular && !particularIsSeries && (series==null || regularInitial)) {
+        const result=checkCase(particular,'The particular solution');
+        if (result.problem) return result.problem;
+        if (regularInitial) out.particularSamples=result.samples;
       }
       for (const [index,tree] of singularTrees.entries()) {
+        if (!tree) { out.singular.push({index,verdict:'unknown',why:unreadableCases[index]}); continue; }
         const result=checkCase(tree,'Additional solution '+(index+1));
         if (result.problem) {
           out.singular.push({index,verdict:out.status==='mismatch' ? 'bad':'unknown',why:out.why});
-          return result.problem;
+          if (!keepCheckingFamily(result.problem)) return out;
+          continue;
         }
         out.singular.push({index,verdict:'ok',...result});
       }
@@ -842,7 +909,7 @@
       // and against every condition, and nothing is said about how many there are. Left out: a linear boundary
       // problem, where the true answer can be a whole family, and an equation such as (y'')^2 = 4, whose
       // branches all meet the same data.
-      const countable = ode.linearCoefficients && constantDegree(general,names) <= 1 && !(particular && constantDegree(particular,names) > 1);
+      const countable = general && !out.generalUnchecked && ode.linearCoefficients && constantDegree(general,names) <= 1 && !(particular && constantDegree(particular,names) > 1);
       if (ode.conditions.length && !countable) {
         const initial = new Set(ode.conditions.map(c => c.x)).size === 1 && new Set(ode.conditions.map(c => c.d)).size === n;
         if (!particular || constantDegree(particular,names) || claim !== undefined && claim !== 'one' ||
@@ -865,64 +932,51 @@
         out.conditionsChecked++;
       }
       if (claim==='one' && singularTrees.length && particular) {
-        const sites=new Set(ode.conditions.map(c=>c.x));
-        const fullInitial=sites.size===1 && new Set(ode.conditions.map(c=>c.d)).size===n;
-        // A complete regular IVP has only one local trajectory through the
-        // prescribed jet. A failed parameter fit alone cannot give that fact.
-        let regularInitial=false;
-        if (fullInitial && ode.singleHighest) {
-          const x=ode.conditions[0].x, jet=derivatives(particular,{...ode.constants,x});
-          const markers=jet.map((_,d)=>'__jet'+d);
-          const env={...ode.constants,x,...Object.fromEntries(markers.map((v,d)=>[v,jet[d]]))};
-          const differential=taylor(1);
-          let leading=0, scale=0, smooth=jet.every(finite);
-          for (const [text,sign] of ode.residualExpressions()) {
-            const expr=parseFormula(text,['x',...params,...markers]);
-            for (const variable of ['x',...markers]) {
-              const term=differential(expr,env,variable);
-              const slope=term.c?.[0] ?? 0;
-              smooth=smooth && term.v.every(finite) && finite(slope);
-              if (variable===markers[n]) { leading+=sign*slope; scale+=Math.abs(slope); }
-            }
-          }
-          regularInitial=smooth && Math.abs(leading)>64*Number.EPSILON*scale;
-        }
-        const branches=[general,...singularTrees];
+        const branches=[series && regularInitial ? null : general,...singularTrees];
         const numericSeeds=[0,1,-1,.5,-.5,...ode.conditions.map(c=>c.value)];
         const seeds=numericSeeds.map(v=>Object.fromEntries(names.map(c=>[c,v])));
         for (const c of names) for (const value of [1,-1]) seeds.push({...seeds[0],[c]:value});
         seeds.push(...vectors,...extraVectors);
         const matches=[];
         for (const [i,tree] of branches.entries()) {
+          if (!tree) continue;
           const affine=constantDegree(tree,names)<=1;
           const ranks=affine && boundaryRanks(ode,tree,names,factorial);
           if (ranks && ranks.count==='none') continue;
           const witness=caseWitness(tree,ode,names,factorial,seeds);
           // A failed local search cannot decide a nonlinear boundary-value problem.
           if (!witness) {
-            if (affine || !regularInitial) return stop('Could not decide which case meets the conditions');
+            if ((affine || !regularInitial) && !keepCheckingFamily(stop('Could not decide which case meets the conditions'))) return out;
             continue;
           }
           matches.push({i,tree,witness});
-          if (matches.length>1) return stop('More than one listed case meets the typed conditions');
+          if (matches.length>1 && !regularInitial) return stop('More than one listed case meets the typed conditions');
           if (!regularInitial && (!ranks || ranks.rank<names.filter(c=>constantDegree(tree,[c])!==0).length)) {
             return stop('The conditions do not determine one solution in the matching case');
           }
         }
-        if (!matches.length) return stop('No listed case could be matched to the typed conditions');
-        const {i,tree,witness}=matches[0];
-        let points=0;
-        for (const x of candidates) {
-          const found=derivatives(tree,{...witness,x}), stated=derivatives(particular,{...ode.constants,x});
-          if (![...found,...stated].every(finite)) continue;
-          if (found.some((v,j)=>Math.abs(v-stated[j])>1e-8*Math.max(1,Math.abs(v),Math.abs(stated[j])))) {
-            return stop('The matching case disagrees with the stated particular solution',x,true);
+        if (!matches.length && !keepCheckingFamily(stop('No listed case could be matched to the typed conditions'))) return out;
+        const x0=ode.conditions[0].x;
+        const comparison=regularInitial ? [...candidates].sort((a,b)=>Math.abs(a-x0)-Math.abs(b-x0)) : candidates;
+        for (const {tree,witness} of matches) {
+          let points=0;
+          for (const x of comparison) {
+            const found=derivatives(tree,{...witness,x}), stated=derivatives(particular,{...ode.constants,x});
+            if (![...found,...stated].every(finite)) continue;
+            if (found.some((v,j)=>Math.abs(v-stated[j])>1e-8*Math.max(1,Math.abs(v),Math.abs(stated[j])))) {
+              return stop('The matching case disagrees with the stated particular solution',x,true);
+            }
+            if (++points>=12) break;
           }
-          if (++points>=12) break;
+          if (points<12) return stop('Too few real points to compare the matching case and particular solution');
         }
-        if (points<12) return stop('Too few real points to compare the matching case and particular solution');
-        out.conditionCase=i;
-        out.conditionReason=(i===0 ? 'The general formula' : 'Additional case '+i)+' matches all the typed conditions.';
+        if (matches.length===1) {
+          const i=matches[0].i;
+          out.conditionCase=i;
+          out.conditionReason=(i===0 ? 'The general formula' : 'Additional case '+i)+' matches all the typed conditions.';
+        } else if (matches.length>1) {
+          out.conditionReason='All '+matches.length+' matching formulas agree with the solution of the typed conditions.';
+        }
       }
       if (ode.conditions.length && countable) {
         const ranks = boundaryRanks(ode,general,names,factorial);
@@ -942,6 +996,12 @@
           ', augmented rank ' + ranks.augmented + ').' : 'The boundary equations have rank ' + ranks.rank + ' and leave ' + free +
           (free === 1 ? ' free constant.' : ' free constants.');
       }
+      if (out.generalUnchecked) {
+        if (!(out.particularSamples>=12)) return stop('Too few real points to verify the particular solution independently');
+        out.samples=out.particularSamples; out.choices=1;
+        delete out.series;
+      }
+      if (regularInitial) out.howMany='one';
       out.status = 'verified';
       return out;
     } catch (e) { return stop('The formula could not be checked: ' + e.message); }

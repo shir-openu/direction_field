@@ -1027,6 +1027,23 @@ cases.push(async () => {
   await page.close();
 });
 
+cases.push(async () => {
+  const [worked]=JSON.parse(readFileSync(path.join(ROOT,'test','fixture_regular_ivps.json'),'utf8'));
+  const {page,errors}=await openPage({app:true,viewport:phone,query:'?'+new URLSearchParams({app:'1',eq:worked.equation}),
+    answer:()=>({status:200,body:{status:'done',by:'fixture',second:{result:'approved'},...worked}})});
+  await page.waitForSelector('#solutionBox .sol-answer');
+  const seen=await page.evaluate(()=>({
+    note:document.querySelector('.sol-answer .sol-small')?.textContent,
+    green:[...document.querySelectorAll('.sol-verdict.ok')].map(e=>e.textContent),
+    conditions:document.querySelectorAll('.sol-answer')[1]?.innerText
+  }));
+  expect('34 note belongs to the general formula',seen.note,'This general formula was not checked by calculation.');
+  expect('34 only the checked particular is green',seen.green,v=>v.length===1 && v[0].includes('solution of the typed conditions') && v[0].includes('12 points'));
+  expect('34 the student sees both typed conditions checked',seen.conditions,s=>s.includes('Conditions checked on your device: 2'));
+  expect('34 regular IVP has no page errors',errors.length,0);
+  await page.close();
+});
+
 const ONLY = Number(process.env.CASE) || 0;        // CASE=12: that one alone
 await Promise.all(cases.map((run, i) => (ONLY && ONLY !== i + 1 ? Promise.resolve() : run()).catch((e) => { failed++; console.log('FAIL case ' + (i + 1) + ' stopped: ' + e.message); })));
 

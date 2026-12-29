@@ -1984,7 +1984,9 @@
       if (check.order > 1) {
         verdict = check.status === 'verified' ? 'Checked on your device: the formula was differentiated and put into the equation at ' +
           check.samples + ' points, for ' + check.choices + ' choices of the constants.' : check.why;
-        if (check.status === 'verified' && check.series) {
+        if (check.status === 'verified' && check.generalUnchecked) {
+          verdict = 'The solution of the typed conditions was checked on your device at ' + check.particularSamples + ' points and satisfies all the initial conditions.';
+        } else if (check.status === 'verified' && check.series) {
           const { about, through_power, residualThrough } = check.series;
           const variable = about === 0 ? 'x' : '(x ' + (about < 0 ? '+ ' : '- ') + Math.abs(about) + ')';
           const cancellation = residualThrough >= 0 ? 'all terms up to ' + variable + '^' + residualThrough + ' cancel' :
@@ -1996,7 +1998,7 @@
       root.appendChild(node('div', 'sol-verdict ' + v[0], verdict));
       if (rec.byAuthor) root.appendChild(node('div', 'sol-verdict unk', 'This page could not read the equation as it was typed. The check uses the equation as the AI read it: ' + s.equation_as_program));
       const second = secondOpinion(rec.payload);
-      if (second) root.appendChild(node('div', 'sol-verdict ' + second[0], second[1]));
+      if (second) root.appendChild(node('div', check.generalUnchecked && second[0]==='ok' ? 'sol-small' : 'sol-verdict ' + second[0], second[1]));
 
       root.appendChild(node('div', 'sol-part', 'The equation'));
       root.appendChild(mathInto(node('div', 'sol-math'), s.equation_latex || rec.equation, true));
@@ -2008,6 +2010,7 @@
       const answer = box(root, 'sol-answer', 'Final answer');
       if (s.final_answer && s.final_answer.latex) answer.appendChild(mathInto(node('div', 'sol-math'), s.final_answer.latex, true));
       if (s.final_answer && s.final_answer.remark) answer.appendChild(rich(node('div', 'sol-step'), s.final_answer.remark));
+      if (check.generalUnchecked) answer.appendChild(node('div','sol-small','This general formula was not checked by calculation.'));
       if (check.order > 1 && (s.particular_solution?.latex || check.howMany === 'none')) {
         const title = check.status === 'verified' && check.howMany === 'none' ? 'No solution satisfies these conditions' :
           check.status === 'verified' && check.howMany === 'infinitely many' ? 'Infinitely many solutions satisfy these conditions' : 'Solution for the given conditions';
@@ -2093,7 +2096,7 @@
       check.problems.forEach((p) => root.appendChild(node('p', 'sol-small', p)));
       root.appendChild(node('div', 'sol-foot',
         (rec.payload.by === 'collection' ? 'From the collection of solved exercises of Shir Sivroni'
-          : /^pool:/.test(rec.payload.id || '') ? 'Solved by the AI and checked by calculation'
+          : /^pool:/.test(rec.payload.id || '') ? (check.generalUnchecked ? 'Solved by the AI. The solution of the typed conditions was checked by calculation' : 'Solved by the AI and checked by calculation')
           : 'Written by ' + modelName(rec.payload.model) + (rec.payload.effort ? ', reasoning effort ' + rec.payload.effort : '')) +
         '. Everything marked "on your device" was computed here from the equation alone.'));
       root.appendChild(reportBox(rec.equation));

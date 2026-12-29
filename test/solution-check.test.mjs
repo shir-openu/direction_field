@@ -328,7 +328,43 @@ for(const [label,data,formula,index] of [
   expect('44 '+label+' selects exactly its own case',checked.conditionCase,index);
 }
 expect('44 wrong hyperbolic sign is refused',checkCases(saved44,{...fixed44,singular_solutions:[fixed44.singular_solutions[0],branch('C1*tanh(2*C1*x+C2)','')]}).status,'mismatch');
-expect('44 a repeated matching case cannot verify one case',checkCases(saved44,{...fixed44,singular_solutions:[...fixed44.singular_solutions,branch('0+'+tangent,'')]},",y(0)=0,y'(0)=2",'tan(2*x)').status,'unverified');
+expect('44 two matching cases give the same regular initial solution',checkCases(saved44,{...fixed44,singular_solutions:[...fixed44.singular_solutions,branch('0+'+tangent,'')]},",y(0)=0,y'(0)=2",'tan(2*x)').status,'verified');
 expect('44 one condition alone cannot select a unique solution',checkCases(saved44,fixed44,',y(0)=0','tan(2*x)').status,'unverified');
+const regularExamples=JSON.parse(readFileSync(new URL('./fixture_regular_ivps.json',import.meta.url),'utf8'));
+function checkInitial(row,changes={},equation=row.equation) {
+  return verify(DFRead.read(equation),{...row.solution,...changes},[],view);
+}
+for (const [i,row] of regularExamples.entries()) {
+  const result=checkInitial(row);
+  expect('real regular IVP '+i+' verified',result.status,'verified');
+  expect('real regular IVP '+i+' tests the exact particular and all data',result.particularSamples>=12 && result.conditionsChecked===2,true);
+  expect('real regular IVP '+i+' scopes the verdict for an unchecked series',!!result.generalUnchecked,i!==1);
+}
+const [cubic,exponential,squaredIVP]=regularExamples;
+expect('all matching exponential cases agree',checkInitial(exponential).conditionReason.includes('matching formulas agree'),true);
+for (const [row,bad] of [[cubic,'1/(1-2*x)'],[exponential,'-ln(1-2*x)'],[squaredIVP,'4/(2-2*x)^2']]) {
+  expect('wrong particular '+bad,checkInitial(row,{particular_solution:{...row.solution.particular_solution,y_of_x:bad}}).status,'mismatch');
+}
+const implicit={general_solution:{y_of_x_and_C:null,series:null},singular_solutions:[]};
+expect('a quadrature and an exact regular particular',checkInitial(cubic,implicit).status,'verified');
+expect('a quadrature flags the general formula',!!checkInitial(cubic,implicit).generalUnchecked,true);
+expect('a wrong general formula still fails',checkInitial(cubic,{...implicit,general_solution:{y_of_x_and_C:'C1*x+C2',series:null}}).status,'mismatch');
+expect('a wrong series coefficient still fails',checkInitial(cubic,{general_solution:{...cubic.solution.general_solution,
+  y_of_x_and_C:cubic.solution.general_solution.y_of_x_and_C.replace('C1^3*x^2','2*C1^3*x^2')}}).status,'mismatch');
+expect('unreadable general can be reported',checkInitial(cubic,{general_solution:{y_of_x_and_C:'unknown(x)',series:null}}).status,'verified');
+expect('a wrong case after an unreadable case is still wrong',checkInitial(cubic,{...implicit,singular_solutions:[
+  {y_of_x:null},{y_of_x:'2/(C1-x)'}]}).status,'mismatch');
+expect('an unrestricted constant must actually be a family',checkInitial(squaredIVP,{...implicit,singular_solutions:[
+  {y_of_x:'C1',latex:'y=C_1',explanation:'Every constant.'}]}).status,'mismatch');
+const restricted={...squaredIVP.solution.singular_solutions[1],latex:'y=1.',explanation:'Substitution gives C_1=1.'};
+expect('a bound but wrong equilibrium is rejected',checkInitial(squaredIVP,{...implicit,singular_solutions:[restricted]}).status,'mismatch');
+const hiddenCase={...fixed44,singular_solutions:[],particular_solution:{y_of_x:'tan(2*x)',how_many:'one'},
+  final_answer:{latex:'\\begin{cases} f & C_1>0\\\\g & C_1=0\\end{cases}'}};
+const incomplete=verify(DFRead.read(saved44.equation+",y(0)=0,y'(0)=2"),hiddenCase,[],view);
+expect('printed but uncheckable cases scope the regular IVP verdict',incomplete.status==='verified' && !!incomplete.generalUnchecked,true);
+for (const equation of ["x*y''=2*x*y^3,y(0)=1,y'(0)=1","y''=2*y^3,y(0)=1,y(-1)=0.5","y''=2*y^3,y(0)=1"]) {
+  expect('quadrature keeps its prior gate '+equation,checkInitial(cubic,implicit,equation).status,'unverified');
+}
+expect('a quadrature without data stays unverified',checkInitial(cubic,{...implicit,particular_solution:null},"y''=2*y^3").status,'unverified');
 console.log(failed ? '\nFAILED: ' + failed : '\nALL PASS');
 process.exit(failed ? 1 : 0);
