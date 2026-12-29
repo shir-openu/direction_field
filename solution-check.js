@@ -470,18 +470,17 @@
     }
     return out;
   }
-  function polynomial(tree,env,about) {
+  function polynomial(tree,env,about,side=1) {
     function expand(k) {
       if (k.t==='num') return monomial(0,k.v);
-      if (k.t==='var') return k.name==='x' ? plusPoly(monomial(0,about),monomial(1,1)) : monomial(0,env[k.name]);
+      if (k.t==='var') return k.name==='x' ? plusPoly(monomial(0,about),monomial(1,side)) : monomial(0,env[k.name]);
       const logAbs=k.t==='fn' && /^(ln|log)$/.test(k.name) && k.a.t==='fn' && k.a.name==='abs';
       const left=expand(logAbs ? k.a.a : k.a);
       if (k.t==='neg') return timesPoly(monomial(0,-1),left);
       if (k.t==='fn') {
         const terms=nonzeroTerms(left);
         if (terms.every(t=>!t.p && !t.l)) return monomial(0,FUNCS[k.name](terms[0]?.a || 0));
-        // |z|^r and z^r obey the same rule, (|z|^r)' = r |z|^r / z, so the powers cancel in the same way on
-        // both sides of the centre; the halving test below puts the real |z| in on both sides.
+        // The expansion variable is positive distance to the centre on the chosen side.
         if (k.name==='abs' && terms.length===1 && !terms[0].l) return monomial(terms[0].p,Math.abs(terms[0].a));
         if (k.name==='sqrt' || k.name==='cbrt') return powerPoly(left,k.name==='sqrt' ? .5 : 1/3,k.name==='cbrt' ? [1,3] : null);
         if (/^(ln|log)$/.test(k.name) && terms.length===1 && !terms[0].l) {
@@ -503,21 +502,21 @@
   }
 
   function lowestPower(poly) { return Math.min(...nonzeroTerms(poly).map(t=>t.p)); }
-  function coefficientSeries(text,env,about,depth) {
+  function coefficientSeries(text,env,about,depth,side=1) {
     const k=parseFormula(text,['x',...Object.keys(env)]);
-    try { return {poly:polynomial(k,env,about), exact:true}; }
+    try { return {poly:polynomial(k,env,about,side), exact:true}; }
     catch {
       if (depth>320) throw Error('the requested analytic coefficient expansion exceeds the checker capacity');
       const coefficients=taylor(depth)(k,{...env,x:about}).v, poly=new Map();
-      coefficients.forEach((a,p)=>addTerm(poly,p,0,a));
+      coefficients.forEach((a,p)=>addTerm(poly,p,0,a * side**p));
       return {poly,exact:false};
     }
   }
-  function linearSeriesResidual(coefficients,poly,homogeneous) {
+  function linearSeriesResidual(coefficients,poly,homogeneous,side=1) {
     const out=new Map();
     if (!homogeneous) for (const t of coefficients[0].poly.values()) addTerm(out,t.p,t.l,t.a);
-    for (const coefficient of coefficients.slice(1)) {
-      for (const u of coefficient.poly.values()) for (const v of poly.values()) addTerm(out,u.p+v.p,u.l+v.l,u.a*v.a);
+    for (let d=0; d<coefficients.length-1; d++) {
+      for (const u of coefficients[d+1].poly.values()) for (const v of poly.values()) addTerm(out,u.p+v.p,u.l+v.l,u.a*v.a*side**d);
       poly=derivativePoly(poly);
     }
     return out;
@@ -566,6 +565,7 @@
     const shift=orders ? Math.min(...orders.map((p,d)=>p-d)) : -n;
     let through=Infinity, leading=false, exact=!!coefficients && coefficients.every(c=>c.exact);
     const locations=new Set();
+    let leftCoefficients;
     for (const row of rows) {
       const terms=nonzeroTerms(row.poly);
       const r=singular && terms.length ? lowestPower(row.poly) : 0;
@@ -607,6 +607,19 @@
           // Bound the double-precision uncertainty before rejecting an observed order.
           if (Math.log2((a.size+a.noise)/(b.size-b.noise)) < N+1-n+r-.3)
             return stop('The observed residual order falls below the series threshold',b.x);
+        }
+        if (sign<0 && coefficients) {
+          // Negative-side probes established the real domain. Check coefficients on that
+          // side too: |x-about| agrees with x-about on the right but reverses on the left.
+          leftCoefficients ??= ode.linearCoefficients.map(s=>coefficientSeries(s,ode.constants,about,depth,-1));
+          const left=polynomial(row.tree,{...ode.constants,...row.vector},about,-1);
+          const leftCutoff=N+1+shift+(singular && nonzeroTerms(left).length ? lowestPower(left) : 0);
+          for (const t of linearSeriesResidual(leftCoefficients,left,false,-1).values()) {
+            if (Math.abs(t.a)<=256*Number.EPSILON*t.scale) continue;
+            exact=false;
+            if (t.p<leftCutoff-1e-9) return stop('A left-side series coefficient leaves a residual at power '+t.p,about,true);
+            through=Math.min(through,Math.ceil(t.p-1e-9)-1);
+          }
         }
       }
       if (!sides) return stop('The series is undefined on both sides of its centre');
@@ -672,24 +685,6 @@
         candidates.add(x); candidates.add(-x); candidates.add(lo + (hi-lo)*(i+0.41)/64);
         for (const c of ode.conditions) { candidates.add(c.x + x); candidates.add(c.x - x); }
       }
-      // Does y^(n) enter the equation to the first power only? Equal steps of y^(n) then give equal steps of the residual.
-      function highestIsLinear(tree) {
-        let places = 0;
-        for (const c of ode.conditions) for (const h of [0.31, -0.27, 0.83, -0.71]) {
-          const x = c.x + h, jet = derivatives(tree, { ...ode.constants, x });
-          if (!jet.every(finite)) continue;
-          const r = [-1.5, -0.5, 0.5, 1.5].map(step => {
-            const other = jet.slice();
-            other[n] += step * (1 + Math.abs(jet[n]));
-            return ode.residualTerms(x, other);
-          });
-          if (!r.every(v => finite(v.residual) && finite(v.scale))) return false;
-          const size = 1e-9 * Math.max(...r.map(v => v.scale));
-          if ([1, 2].some(i => Math.abs(r[i-1].residual - 2*r[i].residual + r[i+1].residual) > size)) return false;
-          places++;
-        }
-        return places > 1;
-      }
       function checkClosed() {
         let constrainsHighest = false;
         for (const x of candidates) {
@@ -752,7 +747,7 @@
       if (ode.conditions.length && !countable) {
         const initial = new Set(ode.conditions.map(c => c.x)).size === 1 && new Set(ode.conditions.map(c => c.d)).size === n;
         if (!particular || constantDegree(particular,names) || claim !== undefined && claim !== 'one' ||
-            !(ode.linearCoefficients ? initial : highestIsLinear(particular))) {
+            !(ode.linearCoefficients ? initial : ode.singleHighest)) {
           return stop('A linear rank test cannot establish multiplicity for this equation or parameterization');
         }
       }

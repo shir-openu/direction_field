@@ -273,12 +273,15 @@ expect('nonlinear, a formula with a free constant is not one solution', conditio
 expect('nonlinear, x is missing', conditionedBy("y''=2*y*y',y(0)=0,y'(0)=1", 'C1*tan(C1*x+C2)', 'tan(x)', 'one'), 'verified');
 expect('nonlinear boundary data', conditionedBy("y*y''=(y')^2,y(0)=1,y(1)=2", 'C1*exp(C2*x)', '2^x', 'one'), 'verified');
 expect('nonlinear, the highest derivative squared has two branches', conditionedBy("(y'')^2=4,y(0)=0,y'(0)=0", 'C1+C2*x+x^2', 'x^2', 'one'), 'unverified');
+expect('a shifted absolute value hides a second acceleration', conditionedBy("abs(y''+2)=2,y(0)=0,y'(0)=0", 'C1+C2*x', '0', 'one'), 'unverified');
+expect('an odd power has a unique real acceleration', conditionedBy("(y'')^3=8,y(0)=0,y'(0)=0", 'C1+C2*x+x^2', 'x^2', 'one'), 'verified');
 expect('nonlinear, a root of the slope', conditionedBy("y''=sqrt(1+(y')^2),y(0)=1,y'(0)=0", 'cosh(x+C1)+C2', 'cosh(x)', 'one'), 'verified');
 expect('a phase in the family, initial data', conditionedBy("y''+y=0,y(0)=1,y'(0)=0", 'C1*cos(x+C2)', 'cos(x)', 'one'), 'verified');
 expect('a phase in the family does not hide a whole family', conditionedBy("y''+y=0,y(0)=0,y(pi)=0", 'C1*cos(x+C2)', 'sin(x)', 'one'), 'unverified');
 // Half-order Bessel, written the way the model writes it: a power series divided by the root of |x|.
 const besselOverRoot = "x^2*y''+x*y'+(x^2-1/4)*y=0", six = { about: 0, through_power: 6 };
 const cosine = '1-x^2/2+x^4/24-x^6/720', sine = 'x*(1-x^2/6+x^4/120-x^6/5040)';
+expect('the sixth cosine coefficient has the wrong sign only on the left', conditionedBy(besselOverRoot, `C1*(${cosine.replace('x^6/720','x^5*abs(x)/720')})/sqrt(abs(x))+C2*${sine}/sqrt(abs(x))`, null, '', six), 'mismatch');
 expect('a series over sqrt(abs(x))', conditionedBy(besselOverRoot, `C1*(${cosine})/sqrt(abs(x))+C2*${sine}/sqrt(abs(x))`, null, '', six), 'verified');
 for (const [from, to] of [['1-x^2/2', '1-x^2/3'], ['x^4/24', 'x^4/25'], ['x^6/720', 'x^6/730']])
   expect('the same with ' + to, conditionedBy(besselOverRoot, `C1*(${cosine.replace(from, to)})/sqrt(abs(x))+C2*${sine}/sqrt(abs(x))`, null, '', six), 'mismatch');

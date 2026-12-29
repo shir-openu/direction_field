@@ -1035,8 +1035,13 @@
     }
     const marked = markJet(sub(L,R)), affine = linear(marked, markers);
     const linearCoefficients = affine && [affine[0], ...markers.map(m => linear(marked,[m])[1])].map(plain);
+    const highest = [markers[order]];
+    // An odd integer power of an affine expression also has only one real inverse.
+    const singleHighest = !!linear(marked, highest) || trees.some((side, i) =>
+      side.t === '^' && side.b.t === 'num' && Number.isSafeInteger(side.b.v) && side.b.v % 2 === 1 &&
+      !has(markJet(trees[1-i]), highest) && !!linear(markJet(side.a), highest));
     const residualExpressions = () => terms.map(([k, sign]) => [plain(markJet(k)), sign]);
-    return { ok: true, order, plain: display, tex: tex(L) + '=' + tex(R), renamed, constants, givenConstants, testValues, conditions, linearCoefficients, residualExpressions,
+    return { ok: true, order, plain: display, tex: tex(L) + '=' + tex(R), renamed, constants, givenConstants, testValues, conditions, linearCoefficients, singleHighest, residualExpressions,
       initial: [], residual: (x, jet) => evaluate(x, jet, constants).residual,
       residualTerms: (x, jet) => evaluate(x, jet, constants), key };
   }
