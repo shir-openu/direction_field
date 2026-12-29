@@ -286,6 +286,12 @@ expect('a series over sqrt(abs(x))', conditionedBy(besselOverRoot, `C1*(${cosine
 for (const [from, to] of [['1-x^2/2', '1-x^2/3'], ['x^4/24', 'x^4/25'], ['x^6/720', 'x^6/730']])
   expect('the same with ' + to, conditionedBy(besselOverRoot, `C1*(${cosine.replace(from, to)})/sqrt(abs(x))+C2*${sine}/sqrt(abs(x))`, null, '', six), 'mismatch');
 expect('an error on the negative side only', conditionedBy(besselOverRoot, `C1*(${cosine}+(abs(x)-x)^3)/sqrt(abs(x))+C2*${sine}/sqrt(abs(x))`, null, '', six), 'unverified');
+// Exponents 1/3 and -1/3 (29 December 2026, the real model): the checker had rounded the exponent itself.
+const thirds = "x^2 y''+x y'+(2x-1/9)y=0";
+const third = 'C1*abs(x)^(1/3)*(1-6*x/5*(1-6*x/16*(1-6*x/33*(1-6*x/56*(1-6*x/85*(1-6*x/120))))))+C2*abs(x)^(-1/3)*(1-6*x*(1-6*x/8*(1-6*x/21*(1-6*x/40*(1-6*x/65*(1-6*x/96))))))';
+expect('a Frobenius series with thirds', conditionedBy(thirds, third, null, '', six), 'verified');
+for (const [from, to] of [['6*x/16', '6*x/17'], ['6*x/120', '6*x/121'], ['6*x/96', '6*x/95'], ['(1/3)', '(1/3+0.0001)']])
+  expect('the same with ' + to, conditionedBy(thirds, third.replace(from, to), null, '', six), 'mismatch');
 for (let n = 5; n <= 8; n++) {
   const f = Array.from({ length: n }, (_, i) => 'C' + (i+1) + '*x^' + i).join('+');
   expect('order ' + n + ' Taylor and full rank', higher('y^(' + n + ')=0', f).status, 'verified');

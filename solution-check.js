@@ -423,8 +423,8 @@
   function addTerm(poly, p, l, a) {
     if (!finite(p) || !finite(a)) throw Error('non-finite series coefficient');
     if (!a) return;
-    p = Number(p.toPrecision(13));
-    const key = p + ':' + l, term = poly.get(key);
+    // Only the name of a power is rounded. A rounded 1/3 itself would leave a residual in every recursion.
+    const key = Number(p.toPrecision(13)) + ':' + l, term = poly.get(key);
     if (term) { term.a += a; term.scale += Math.abs(a); }
     else poly.set(key,{p,l,a,scale:Math.abs(a)});
     if (poly.size > 1024) throw Error('series expansion exceeds the checker capacity');
