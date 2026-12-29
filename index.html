@@ -1333,11 +1333,13 @@
        (2x^2y+xy^2)*y' = x^4*cosx*e^(-y/x) could not be read:
          https://github.com/shir-openu/direction_field/blob/89d64475acd18cb070bd83da961d9a7255c895bf/index.html */
     let reading = null;          // what DFRead made of the text, or null when it cannot be read
+    let fieldOrder = 1;
     let lastInitial = '';
     function rebuildFunction(){
       const r = window.DFRead.read(latex);
       reading = r.ok ? r : null;
-      compiledF = r.ok ? r.slope : () => NaN;
+      fieldOrder = r.order || 1;
+      compiledF = r.ok && r.order === 1 ? r.slope : () => NaN;
       parseError = r.ok ? '' : r.error;
       modeInfo = r.ok ? readingNote(r) : '';
       // y(0) = 1 typed behind the equation: the first point goes there. Only when it is typed
@@ -1353,9 +1355,9 @@
     function readingNote(r) {
       const parts = [];
       const letters = Object.keys(r.renamed);
-      if (letters.length) parts.push(letters.map((n) => n + ' is drawn as ' + r.renamed[n]).join(', '));
+      if (letters.length) parts.push(letters.map((n) => n + (r.order > 1 ? ' is written as ' : ' is drawn as ') + r.renamed[n]).join(', '));
       const constants = Object.keys(r.constants);
-      if (constants.length) parts.push(constants.map((n) => n + ' = ' + r.constants[n]).join(', ') + ' in the drawing (for another value add for example  , ' + constants[0] + ' = 2)');
+      if (constants.length) parts.push(constants.map((n) => n + ' = ' + r.constants[n]).join(', ') + (r.order > 1 ? ' in the formula check' : ' in the drawing') + ' (for another value add for example  , ' + constants[0] + ' = 2)');
       return parts.join('; ');
     }
 
@@ -1526,6 +1528,21 @@
         parsedEl.textContent = (reading ? reading.plain : latex) + (modeInfo ? '   [' + modeInfo + ']' : '');
       }
 
+      if (fieldOrder > 1) {
+        const lines = ['An equation of order ' + fieldOrder + ' has no direction field.', 'Press the gold button for its full solution.'];
+        canvas.setAttribute('aria-label', lines.join(' '));
+        ctx.save();
+        ctx.fillStyle = cssVar('--panel-solid');
+        ctx.fillRect(0, 0, canvasW, canvasH);
+        ctx.fillStyle = cssVar('--muted');
+        ctx.font = (canvasW < 450 ? 13 : 16) + 'px system-ui';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        lines.forEach((line, i) => ctx.fillText(line, canvasW/2, canvasH/2 + (i - 0.5)*25, canvasW - 20));
+        ctx.restore();
+        return;
+      }
+      canvas.removeAttribute('aria-label');
       drawGrid();
       drawSlopeField();
       if(showSol){
@@ -1555,6 +1572,7 @@
     }
 
     canvas.addEventListener('pointerdown', e => {
+      if (fieldOrder > 1) return;
       const {px, py} = getCanvasCoords(e);
       const rPick = 16;
       dragIdx = -1;
@@ -1567,7 +1585,7 @@
     });
 
     canvas.addEventListener('pointermove', e => {
-      if(dragIdx < 0) return;
+      if(dragIdx < 0 || fieldOrder > 1) return;
       const {px, py} = getCanvasCoords(e);
       x0s[dragIdx] = Math.max(xmin, Math.min(xmax, pxToX(px)));
       y0s[dragIdx] = Math.max(ymin, Math.min(ymax, pxToY(py)));
@@ -1577,7 +1595,7 @@
     canvas.addEventListener('pointerup', () => { dragIdx = -1; });
 
     canvas.addEventListener('click', e => {
-      if(dragIdx !== -1) return;
+      if(dragIdx !== -1 || fieldOrder > 1) return;
       const {px, py} = getCanvasCoords(e);
       x0s[which] = Math.max(xmin, Math.min(xmax, pxToX(px)));
       y0s[which] = Math.max(ymin, Math.min(ymax, pxToY(py)));
@@ -1941,7 +1959,12 @@
 
       const nothingToCheck = check.status === 'unverified' && s.has_closed_form === false;
       const v = VERDICTS[check.status] || VERDICTS.unverified;
-      root.appendChild(node('div', 'sol-verdict ' + v[0], nothingToCheck ? 'There is no closed-form formula here, so there was nothing to check numerically.' : v[1]));
+      let verdict = nothingToCheck ? 'There is no closed-form formula here, so there was nothing to check numerically.' : v[1];
+      if (check.order > 1) {
+        verdict = check.status === 'verified' ? 'Checked on your device: the formula was differentiated and put into the equation at ' +
+          check.samples + ' points, for ' + check.choices + ' choices of the constants.' : check.why;
+      }
+      root.appendChild(node('div', 'sol-verdict ' + v[0], verdict));
       if (rec.byAuthor) root.appendChild(node('div', 'sol-verdict unk', 'This page could not read the equation as it was typed. The check uses the equation as the AI read it: ' + s.equation_as_program));
       const second = secondOpinion(rec.payload);
       if (second) root.appendChild(node('div', 'sol-verdict ' + second[0], second[1]));
@@ -1956,6 +1979,11 @@
       const answer = box(root, 'sol-answer', 'Final answer');
       if (s.final_answer && s.final_answer.latex) answer.appendChild(mathInto(node('div', 'sol-math'), s.final_answer.latex, true));
       if (s.final_answer && s.final_answer.remark) answer.appendChild(rich(node('div', 'sol-step'), s.final_answer.remark));
+      if (check.order > 1 && s.particular_solution?.latex) {
+        const particular = box(root, 'sol-answer', 'Solution for the given conditions');
+        particular.appendChild(mathInto(node('div', 'sol-math'), s.particular_solution.latex, true));
+        if (check.conditionsChecked) particular.appendChild(node('div', 'sol-small', 'Conditions checked on your device: ' + check.conditionsChecked + '.'));
+      }
       // y(0) = 1 was typed with the equation: the constant of that one solution, computed here.
       (rec.initial || []).forEach((q) => {
         const p = check.points.find((k) => k.x0 === q[0] && k.y0 === q[1]);
@@ -2062,6 +2090,7 @@
       try {
         const { verify, MORE_POINTS, OTHER_POINTS } = window.DFCheck, view = { xmin, xmax };
         const check = verify(ode, solution, points, view);
+        if (ode.order > 1) return check;
         if (check.status !== 'unverified' || !(check.formulas.C || check.formulas.y)) return check;
         // The points of the page can lie where the equation is not defined, x = 0 in y/x for
         // example. Then the formula is tested at other points: every one that contradicts it is
@@ -2085,13 +2114,14 @@
       whenReady(() => {
         const solution = rec.payload.solution || {};
         // An equation this page cannot read is checked by the reading of the one who solved it.
-        rec.byAuthor = !rec.ode && !!compileOde(solution.equation_as_program);
-        const ode = rec.ode || compileOde(solution.equation_as_program);
+        const unreadOrder = !rec.ode && window.DFRead.read(rec.equation).order;
+        const ode = rec.ode || (unreadOrder > 1 ? null : compileOde(solution.equation_as_program));
+        rec.byAuthor = !rec.ode && !!ode;
         // The points of the page, and before them the condition y(x0) = y0 of the equation itself.
         rec.initial = ode ? ode.initial : [];
-        const points = rec.initial.concat(currentPoints()).filter((p, i, all) => all.findIndex((q) => q[0] === p[0] && q[1] === p[1]) === i);
+        const points = ode && ode.order > 1 ? [] : rec.initial.concat(currentPoints()).filter((p, i, all) => all.findIndex((q) => q[0] === p[0] && q[1] === p[1]) === i);
         rec.check = ode ? runCheck(ode, solution, points)
-          : { status: 'unverified', points: [], singular: [], formulas: {}, problems: ['The page cannot read this equation, so it could not test the solution.'] };
+          : { order: unreadOrder, status: 'unverified', why: 'The device could not independently read the typed equation.', points: [], singular: [], formulas: {}, problems: ['The page cannot read this equation, so it could not test the solution.'] };
         renderSolution(rec);
       });
     }
@@ -2231,7 +2261,8 @@
 
     // Starts a solution. Returns 'pay' when the API wants a licence key first.
     async function startSolution(equation, ode, licenceKey) {
-      const body = { equation, points: currentPoints() };
+      const order = ode ? ode.order : window.DFRead.read(equation).order;
+      const body = order > 1 ? { equation } : { equation, points: currentPoints() };
       if (licenceKey) body.licenceKey = licenceKey;
       const r = await fetch(`${API_BASE}/api/full-solution`, {
         method: 'POST',
@@ -2983,7 +3014,7 @@
       // intro drags the points, and the solution is checked at the points.
       if (forFeedback && !inApp) showFeedback();
       if (inApp) startInApp();
-      else setTimeout(() => { if (!solving && !solutionPanel.classList.contains('open')) runIntro(); }, 1000);
+      else setTimeout(() => { if (!solving && fieldOrder === 1 && !solutionPanel.classList.contains('open')) runIntro(); }, 1000);
     }
 
     if(document.readyState === 'complete') boot();
