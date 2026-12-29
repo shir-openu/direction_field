@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { get, put, list, BlobError, BlobNotFoundError, BlobPreconditionFailedError } from '@vercel/blob';
+import { get, put, list, BlobNotFoundError, BlobPreconditionFailedError } from '@vercel/blob';
 
 export class Changed extends Error {
   constructor() {
@@ -102,7 +102,9 @@ const privateBlob = { ...blobAuth, access: 'private' };
 const blobStore = {
   async read(name) {
     // A cached ledger or ticket may be a minute old. Read its current bytes and tag together.
-    const result = await get(name, { ...privateBlob, useCache: false });
+    // get() embeds the pathname in a download URL; literal #, ?, and % belong to the name.
+    const path = name.split('/').map(encodeURIComponent).join('/');
+    const result = await get(path, { ...privateBlob, useCache: false });
     if (result === null) return null;
     const tag = versionTag(result.blob?.etag);
     if (result.statusCode !== 200 || !tag) throw new Error('Blob did not return a versioned object.');
@@ -118,8 +120,7 @@ const blobStore = {
     try { await put(name, Buffer.from(text, 'utf8'), options); }
     catch (e) {
       const detail = String(e?.message ?? '').replace(/^Vercel Blob:\s*/i, '');
-      const duplicate = e?.constructor === BlobError &&
-        /^(?:(?:(?:this|the|a) )?(?:blob|file)\b[^.\n]{0,100} )?already exists\b/i.test(detail);
+      const duplicate = /^(?:(?:(?:this|the|a) )?(?:blob|file)\b[^\r\n]*? )?already exists\b/i.test(detail);
       if ((!how.always && e instanceof BlobPreconditionFailedError) || (how.tag && e instanceof BlobNotFoundError) ||
           (how.fresh && duplicate)) throw new Changed();
       throw e;
@@ -144,8 +145,9 @@ const memoryStore = {
 
 // Choose a complete pair once per instance. Never mix credentials from the two naming schemes.
 const env = process.env;
-const redis = env.KV_REST_API_URL && env.KV_REST_API_TOKEN ? redisStore(env.KV_REST_API_URL, env.KV_REST_API_TOKEN)
-  : env.UPSTASH_REDIS_REST_URL && env.UPSTASH_REDIS_REST_TOKEN ? redisStore(env.UPSTASH_REDIS_REST_URL, env.UPSTASH_REDIS_REST_TOKEN) : null;
+const redisPair = [[env.KV_REST_API_URL, env.KV_REST_API_TOKEN],
+  [env.UPSTASH_REDIS_REST_URL, env.UPSTASH_REDIS_REST_TOKEN]].find(([url, token]) => url && token);
+const redis = redisPair ? redisStore(...redisPair) : null;
 const mutable = redis ?? (hasBlob ? blobStore : memoryStore);
 
 export const read = (name) => mutable.read(name);
@@ -154,10 +156,10 @@ export async function write(name, text, how) {
   const [key] = keys;
   const valid = key === 'tag' ? typeof how.tag === 'string' && how.tag.length > 0
     : (key === 'fresh' || key === 'always') && how[key] === true;
-  if (typeof text !== 'string' || keys.length !== 1 || !valid) {
-    throw new TypeError('A write needs text and exactly one write condition.');
+  if (typeof text !== 'string' || !text.isWellFormed() || keys.length !== 1 || !valid) {
+    throw new TypeError('A write needs valid Unicode text and exactly one write condition.');
   }
-  await mutable.write(name, text, how);
+  await mutable.write(name, text, { [key]: how[key] });
 }
 
 // Every edition of the course collection has its own immutable Blob name.
