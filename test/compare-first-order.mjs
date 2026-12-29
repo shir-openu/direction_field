@@ -10,7 +10,7 @@ import { INSTRUCTIONS, SOLUTION_SCHEMA } from '../api/_instructions.js';
 const require = createRequire(import.meta.url);
 const { parse } = require('internal/deps/acorn/acorn/dist/acorn');
 const { full } = require('internal/deps/acorn/acorn-walk/dist/walk');
-const base = '58352ef';
+const base = 'd786f48';
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
 const original = path => git('show', base + ':' + path);
 const old = vm.runInNewContext(original('equation-reader.js') + '\nDFRead.read');

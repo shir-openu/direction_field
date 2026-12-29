@@ -172,8 +172,9 @@ equation_latex and understood: typeset it and explain the variable names, order 
 classification and method: identify linearity and coefficient type and explain why the method applies.
 steps: show the mathematics in order. For a linear equation give the homogeneous solution.
 For constant coefficients, including orders three and four, derive the auxiliary
-(characteristic) equation and handle repeated or complex roots. For exp(a*x), sine, cosine,
-polynomial or x*exp(a*x) forcing, show the trial particular integral and account for resonance.
+(characteristic) equation and handle repeated or complex roots. With exponential, sine,
+cosine, polynomial or x*exp(a*x) forcing, show the trial for undetermined coefficients
+and multiply by the required power of x in case of resonance.
 Use the indicial equation for a Cauchy-Euler equation. Show the Wronskian when using
 variation of parameters. Explain a D-operator calculation when it shortens the work.
 For a reducible second-order equation, show how a missing y or x reduces the order and

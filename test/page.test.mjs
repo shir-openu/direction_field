@@ -771,16 +771,23 @@ cases.push(async () => {
     const seen = await read(page);
     expect('25 ' + label + ' device verdict', seen.verdict, verdict);
     expect('25 ' + label + ' checked particular and typeset steps', seen, v => v.katex > 3 && !v.katexErrors && !v.tables.length && /Conditions checked on your device: 2/.test(v.text));
-    expect('25 ' + label + ' graph points never submitted', calls.body, b => b.equation === equation && !('points' in b));
+    expect('25 ' + label + ' paid request uses the equation without graph points or trial count',
+      calls.body, b => b.equation === equation && !('points' in b) && !('today' in b));
     expect('25 ' + label + ' no page errors', errors.length, 0);
     await page.screenshot({ path: path.join(SHOTS, 'order_03_' + label + '_solution.png') });
     await page.close();
   }
+  const dailyKey = 'df.fullSolution.today', job = 'resp_higher_fixture';
   const { page, calls, errors } = await openPage({ app: true, viewport: phone, query: query + '&app=1',
-    answer: m => m === 'POST' ? done : null });
-  await page.waitForSelector('#solutionBox .sol-verdict');
+    offer: { access: 'free', price: '', daily: 10 },
+    kept: { [dailyKey]: { day: new Date().toDateString(), n: 9, last: 'resp_previous' } },
+    answer: method => method === 'POST' ? { status: 202, body: { status: 'working', id: job } } : done });
+  await page.waitForSelector('#solutionBox .sol-answer', { visible: true });
   expect('25 app bridge gets the same local verdict', (await read(page)).verdict, verdict);
-  expect('25 app bridge ignores graph points', calls.body, b => b.equation === equation && !('points' in b));
+  expect('25 app bridge submits the phone count and only the typed ODE data', calls.body,
+    b => b.equation === equation && b.today === 9 && !('points' in b));
+  expect('25 a new higher-order solution counts once as the tenth free solution',
+    [calls.post, await page.evaluate(key => JSON.parse(localStorage.getItem(key)).n, dailyKey)], v => v[0] === 1 && v[1] === 10);
   expect('25 app bridge has no page errors', errors.length, 0);
   await page.close();
 });
