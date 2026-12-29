@@ -450,6 +450,61 @@
   }
   function neg(a) { return isNum(a, 0) ? a : { t: 'neg', a: a }; }
 
+  // A first-order field can have more than one direction. Read the actual
+  // coefficients of polynomials in the slope, up to degree three.
+  function fieldPolynomial(a) {
+    if (!has(a,['m','dy'])) return [a];
+    if (a.t==='var') return [num(0),num(1)];
+    const u=a.a && fieldPolynomial(a.a);
+    if (!u) return null;
+    if (a.t==='neg') return u.map(neg);
+    const v=a.b && fieldPolynomial(a.b);
+    if (!v) return null;
+    function product(p,q) {
+      if (p.length+q.length-1>4) return null;
+      const out=Array.from({length:p.length+q.length-1},()=>num(0));
+      p.forEach((term,i)=>q.forEach((factor,j)=>{out[i+j]=add(out[i+j],mul(term,factor));}));
+      return out;
+    }
+    if (a.t==='*') return product(u,v);
+    if (a.t==='/' && v.length===1) return u.map(t=>div(t,v[0]));
+    if (a.t==='+' || a.t==='-') {
+      const combine=a.t==='+' ? add : sub;
+      return Array.from({length:Math.max(u.length,v.length)},(_,i)=>combine(u[i]||num(0),v[i]||num(0)));
+    }
+    if (a.t==='^' && u.length<=2 && (isNum(a.b,2) || isNum(a.b,3))) {
+      const square=product(u,u);
+      return isNum(a.b,2) ? square : product(square,u);
+    }
+    return null;
+  }
+
+  function fieldRoots(coeff) {
+    if (coeff.some(v=>!finite(v))) return [];
+    const [d,c,b,a]=coeff;
+    if (!a) {
+      if (!b) return c ? [-d/c] : [];
+      const delta=c*c-4*b*d, tol=32*Number.EPSILON*(c*c+Math.abs(4*b*d));
+      if (delta < -tol) return [];
+      if (Math.abs(delta)<=tol) return [-c/(2*b)];
+      const q=-(c+(c<0?-1:1)*Math.sqrt(delta))/2;
+      return [q/b,d/q];
+    }
+    const shift=b/(3*a), p=c/a-3*shift*shift, q=d/a+shift*(2*shift*shift-c/a);
+    const half=q/2, third=p/3, cube=third**3, delta=half*half+cube;
+    const tol=64*Number.EPSILON*(half*half+Math.abs(cube));
+    if (delta>tol) {
+      const u=Math.cbrt(-half-(half<0?-1:1)*Math.sqrt(delta));
+      return [u-(u?third/u:0)-shift];
+    }
+    if (Math.abs(delta)<=tol) {
+      const u=Math.cbrt(-half);
+      return u ? [2*u-shift,-u-shift] : [-shift];
+    }
+    const angle=Math.acos(Math.max(-1,Math.min(1,-half/Math.sqrt(-cube))))/3;
+    return [0,1,2].map(k=>2*Math.sqrt(-third)*Math.cos(angle+2*Math.PI*k/3)-shift);
+  }
+
   function finite(v) { return typeof v === 'number' && isFinite(v); }
 
   // y' from F(x, y, y') = 0 when F is not linear in y': Newton, from the tangent at y' = 0 and,
@@ -688,20 +743,36 @@
       explicit = isSlope(L) && !has(R, ['m', 'dy', 'dx']);
     }
     // y' as a function of x and y, with the constants as they stand now.
+    var verticalAt = function () { return false; };
     function slopeFunction() {
       if (explicit) return compute(R);
       var G = turned(F), parts = G ? linear(G, ['n']) : linear(F, ['m', 'dy']);      // G: the unknown is dx/dy
       if (!parts) { straight = false; return newton(compute(F)); }
       var A = compute(parts[0]), B = compute(parts[1]);
+      // An inverse equation with dx/dy=0 has a vertical tangent. For an
+      // undivided differential form require exactly M dx + N dy, with
+      // finite M != 0 and N == 0. A hole in an ordinary RHS stays a hole.
+      if (G) {
+        verticalAt = function (x,y) { var b=B(x,y); return A(x,y)===0 && finite(b) && b!==0; };
+      } else if (!has(F,['m']) && has(F,['dx']) && !has(parts[1],['dx'])) {
+        var dxPart=linear(parts[0],['dx']);
+        if (dxPart && isNum(dxPart[0],0)) {
+          verticalAt = function (x,y) { var a=A(x,y); return B(x,y)===0 && finite(a) && a!==0; };
+        }
+      }
       return G ? function (x, y) { return -B(x, y) / A(x, y); } : function (x, y) { return -A(x, y) / B(x, y); };
     }
     var slopeOf = slopeFunction(), residual = compute(F);
+    const polynomial = !straight && fieldPolynomial(F);
+    const coefficients = polynomial && polynomial.map(compute);
     return {
       ok: true,
       order: 1,
       conditions: initial.map(p => ({ d: 0, x: p[0], value: p[1] })),
       explicit: explicit,
       several: !straight,
+      verticalAt: verticalAt,
+      fieldSlopes: coefficients ? (x,y)=>fieldRoots(coefficients.map(f=>f(x,y))).filter(finite) : null,
       slope: function (x, y) { var v = slopeOf(x, y); return finite(v) ? v : NaN; },
       residual: function (x, y, m) { var v = residual(x, y, m); return finite(v) ? v : NaN; },
       tex: tex(L) + '=' + tex(R),

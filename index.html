@@ -1483,16 +1483,19 @@
       const col = cssVar('--field');
       const stepx=(xmax-xmin)/(nx-1), stepy=(ymax-ymin)/(ny-1), mCap=1e3;
       for(let i=0;i<nx;i++) for(let j=0;j<ny;j++){
-        const x=xmin+i*stepx, y=ymin+j*stepy, m=compiledF(x,y);
-        if(!Number.isFinite(m)) continue;
+        const x=xmin+i*stepx, y=ymin+j*stepy;
         const cx=xToPx(x), cy=yToPx(y);
-        if(Math.abs(m)>mCap){
-          const half=L/2; drawArrow(cx,cy-half,cx,cy+half,col,5,0.5,arrowMode); continue;
+        const slopes=reading?.fieldSlopes ? reading.fieldSlopes(x,y) : [compiledF(x,y)];
+        for(const m of slopes){
+          if(!Number.isFinite(m) && !reading?.verticalAt?.(x,y)) continue;
+          if(!Number.isFinite(m) || Math.abs(m)>mCap){
+            const half=L/2; drawArrow(cx,cy-half,cx,cy+half,col,5,0.5,arrowMode); continue;
+          }
+          const vx=xToPx(x+1)-xToPx(x), vy=yToPx(y+m)-yToPx(y), len=Math.hypot(vx,vy);
+          if(!len) continue;
+          const ux=(vx/len)*(L/2), uy=(vy/len)*(L/2);
+          drawArrow(cx-ux,cy-uy,cx+ux,cy+uy,col,5,0.5,arrowMode);
         }
-        const vx=xToPx(x+1)-xToPx(x), vy=yToPx(y+m)-yToPx(y), len=Math.hypot(vx,vy);
-        if(!len) continue;
-        const ux=(vx/len)*(L/2), uy=(vy/len)*(L/2);
-        drawArrow(cx-ux,cy-uy,cx+ux,cy+uy,col,5,0.5,arrowMode);
       }
     }
 
@@ -2602,7 +2605,7 @@
       putEquation(it.eq);
       const r = compileOde(it.eq);
       tellApp('exercise ' + JSON.stringify({ eq: it.draw || it.eq, at: (r && r.initial[0]) || null }));
-      askForSolution(r && r.order > 1 ? it.id : undefined);
+      askForSolution(it.id);
     }
     document.getElementById('exercisesBtn').addEventListener('click', showExercises);
 

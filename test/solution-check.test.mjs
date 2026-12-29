@@ -16,6 +16,18 @@ function expect(name, got, want) {
 }
 const explicit = (f) => ({ slope: f, residual: (x, y, m) => m - f(x, y) });
 const view = { xmin: -5, xmax: 5 };
+const integral=compile('int0(exp(t),x)',['x']);
+for(const x of [-2,0,2]) expect('oriented quadrature at '+x,Math.abs(integral({x})-Math.expm1(x))<1e-11,true);
+for(const src of ['int0(x+t,x)','int0(int0(t,t),x)','int0(t,t)','int0(t,x)+t']) {
+  let refused=false;try {compile(src,['x']);} catch {refused=true;}
+  expect('quadrature scope '+src,refused,true);
+}
+expect('singular quadrature interval',Number.isNaN(compile('int0(1/(t-0.5),x)',['x'])({x:1})),true);
+for(const [sign,status] of [['+','verified'],['-','mismatch']]) {
+  const eq=globalThis.DFRead.read("y'+3*x^2*y=1");
+  const result=verify(eq,{has_closed_form:false,general_solution:{},quadrature_solution:{C_of_x_and_y:'exp(x^3)*y'+sign+'int0(-exp(t^3),x)'}},[[0,1],[1,.2]],view);
+  expect('quadrature solution with sign '+sign,result.status,status);
+}
 const three = [[0, 1], [0, 2], [0, -1]];
 const sol = (C_of_x_and_y, y_of_x_and_C, singular = []) =>
   ({ general_solution: { C_of_x_and_y, y_of_x_and_C }, singular_solutions: singular.map((y_of_x) => ({ y_of_x })) });

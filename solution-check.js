@@ -61,7 +61,7 @@
       if (m) { out.push({ t: 'num', v: parseFloat(m[0]) }); i += m[0].length; continue; }
       m = /^[A-Za-z_][A-Za-z_0-9]*/.exec(s.slice(i));
       if (m) { out.push({ t: 'id', v: m[0] }); i += m[0].length; continue; }
-      if ('+-*/^()'.indexOf(c) >= 0) { out.push({ t: c }); i++; continue; }
+      if ('+-*/^(),'.indexOf(c) >= 0) { out.push({ t: c }); i++; continue; }
       throw new Error('unexpected character "' + c + '"');
     }
     return out;
@@ -69,11 +69,12 @@
 
   // compile('C*exp(x^2) - x^2 - 1', ['x','C']) -> function ({x, C}) -> number
   const formulaLimit = series => series == null ? 600 : 4096;
-  function parseFormula(src, vars, limit = 600) {
+  function parseFormula(src, vars, limit = 600, allowQuadrature = false) {
     if (typeof src !== 'string' || !src.trim()) throw new Error('empty expression');
     if (src.length > limit) throw new Error('expression too long');
     var toks = tokenize(src.replace(/\u2212/g, '-').replace(/[\u00b7\u00d7]/g, '*').replace(/\*\*/g, '^'));
     var pos = 0;
+    let inIntegral = false, boundT = false, integrals = 0;
     function peek() { return toks[pos]; }
     function show(k) { return !k ? 'end' : (k.t === 'id' || k.t === 'num') ? String(k.v) : k.t; }
     function startsAtom(k) { return !!k && (k.t === 'num' || k.t === 'id' || k.t === '('); }
@@ -135,7 +136,20 @@
       if (k.t === 'id') {
         pos++;
         var name = k.v, nx = peek();
-        if (vars.indexOf(name) >= 0) return { t: 'var', name: name };
+        // int0(f(t), z) denotes the definite integral from zero to z. Its
+        // integrand has just one local variable. Nested integrals are excluded.
+        if (name === 'int0' && allowQuadrature && nx && nx.t === '(') {
+          if (inIntegral || ++integrals > 3) throw Error('too many or nested integrals');
+          pos++; inIntegral = boundT = true;
+          const body = expr();
+          if (!peek() || peek().t !== ',') throw Error('expected int0(f(t), upper)');
+          pos++; boundT = false;
+          const upper = expr();
+          if (!peek() || peek().t !== ')') throw Error('missing ")" after integral');
+          pos++; inIntegral = false;
+          return { t: 'integral', a: body, b: upper };
+        }
+        if (boundT ? name === 't' : vars.indexOf(name) >= 0) return { t: 'var', name: name };
         var fn = Object.prototype.hasOwnProperty.call(FUNCS, name.toLowerCase()) ? FUNCS[name.toLowerCase()] : null;
         if (fn && nx && nx.t === '(') {
           pos++; var arg = expr();
@@ -165,6 +179,17 @@
       if (k.t === 'neg') return env => -a(env);
       if (k.t === 'fn') return env => FUNCS[k.name](a(env));
       const b = build(k.b);
+      if (k.t === 'integral') {
+        const memo = new Map();
+        return env => {
+          const end = b(env);
+          if (!memo.has(end)) {
+            if (memo.size >= 128) memo.delete(memo.keys().next().value);
+            memo.set(end, integralFromZero(t => a({t}), end));
+          }
+          return memo.get(end);
+        };
+      }
       switch (k.t) {
         case '+': return env => a(env) + b(env);
         case '-': return env => a(env) - b(env);
@@ -173,7 +198,34 @@
         case '^': return env => realPower(a(env), b(env), k.ratio);
       }
     }
-    return build(parseFormula(src, vars));
+    return build(parseFormula(src, vars, 600, true));
+  }
+
+  // Composite eight-point Gauss-Legendre quadrature. Refine once at least;
+  // a nonfinite sample or failure to converge cannot certify a solution.
+  function integralFromZero(f, end) {
+    if (!finite(end) || !finite(f(0)) || !finite(f(end))) return NaN;
+    if (end === 0) return 0;
+    const nodes = [.1834346424956498,.525532409916329,.7966664774136267,.9602898564975363];
+    const weights = [.362683783378362,.3137066458778873,.2223810344533745,.1012285362903763];
+    let previous = NaN;
+    for (let panels = 1; panels <= 16; panels *= 2) {
+      const half = end / (2 * panels);
+      let sum = 0;
+      for (let j = 0; j < panels; j++) {
+        const mid = (2*j + 1)*half;
+        if (!finite(f(mid)) || !finite(f(2*j*half))) return NaN;
+        for (let i = 0; i < nodes.length; i++) {
+          const d = half * nodes[i];
+          sum += weights[i] * (f(mid-d) + f(mid+d));
+        }
+      }
+      const value = half * sum;
+      if (!finite(value)) return NaN;
+      if (Math.abs(value-previous) <= 2e-13*(1+Math.abs(value))) return value;
+      previous = value;
+    }
+    return NaN;
   }
 
   // Coefficient k is f^(k)(x)/k!. All operations are truncated at the requested
@@ -1224,7 +1276,9 @@
   function verify(ode, solution, points, view) {
     if (ode && ode.order > 1) return verifyHigher(ode, solution, view);
     var out = { status: 'unverified', points: [], singular: [], problems: [], formulas: { C: null, y: null } };
-    var gs = (solution && solution.general_solution) || {};
+    // An exact definite integral can be checked even when no elementary
+    // closed form exists. Keep that distinction in the stored answer.
+    var gs = (solution && (solution.has_closed_form===false && solution.quadrature_solution || solution.general_solution)) || {};
     var phi = null, g = null, constants = (ode && ode.constants) || {}, letters = Object.keys(constants);
     function env(o) { for (var i = 0; i < letters.length; i++) o[letters[i]] = constants[letters[i]]; return o; }
     if (typeof gs.C_of_x_and_y === 'string') {

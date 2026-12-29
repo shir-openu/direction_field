@@ -17,6 +17,19 @@ function slope(text, f, more = {}) {
   for (const k in more) check(text + '  ' + k, JSON.stringify(r[k]) === JSON.stringify(more[k]), JSON.stringify(r[k]));
 }
 const { sin, cos, tan, exp, log, sqrt, abs, sinh, cbrt, atan, PI, E } = Math;
+for(const [eq,x,y,want] of [
+  ["y=x*y'+(y')^2+2",0,3,[-1,1]],["y=x*y'+(y')^2+2",2,1,[-1]],["y=x*y'+(y')^2+2",0,1,[]],
+  ["y=x*y'+(y')^3+1",-3,1,[-sqrt(3),0,sqrt(3)]],["y=x*y'+(y')^3+1",-3,-1,[-2,1]],
+  ["y=x*y'+(y')^3+1",1,3,[1]],["y=(y'+2)^3",0,0,[-2]],["x*(y')^2+y'=1",0,0,[1]]]) {
+  const got=read(eq).fieldSlopes(x,y).sort((a,b)=>a-b);
+  check('all real field directions '+eq+' at '+[x,y],got.length===want.length && got.every((m,i)=>abs(m-want[i])<1e-8),got);
+}
+for (const [eq,x,y,vertical] of [
+  ['y*dx+x*dy=0',0,1,true], ['y*dx+x*dy=0',0,0,false], ['(x+y)dy-y*dx=0',-1,1,true],
+  ['dx/dy=exp(y)+x',-1,0,true], ["y'=1/(x+y)",-1,1,false], ['dy/dx=1/x',0,1,false],
+  ['dx+x*dy=1',0,2,false], ['dx*dy=0',2,1,false]]) {
+  const ode=read(eq);check('vertical tangent '+eq+' at '+[x,y],ode.ok && ode.verticalAt(x,y)===vertical,ode.ok && ode.verticalAt(x,y));
+}
 
 /* ---- two exercises that the page could not read until 2026-12-28 ---- */
 slope('(2x^2y+xy^2)*y\' = 2x*y^2 + y^3 + x^4*cosx*e^(-y/x)', (x, y) => (2 * x * y * y + y ** 3 + x ** 4 * cos(x) * exp(-y / x)) / (2 * x * x * y + x * y * y));
