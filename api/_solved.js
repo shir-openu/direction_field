@@ -14,30 +14,20 @@
 // y dx - x dy = 0 and -xy' + y = 0.
 
 import { gunzipSync } from 'node:zlib';
-import { readFileSync } from 'node:fs';
-import { get, put } from '@vercel/blob';
 import { readEquation } from './_check.js';
+import { read, write, collectionBytes, Changed } from './_store.js';
+export { COLLECTION } from './_store.js';
 
-// A new collection gets a new name, so an old page never reads half of a new one.
-export const COLLECTION = 'pool/collection-2026-12-28-r1.json.gz';
 const KEPT = 'solved/v1/';
-const inMemory = () => !process.env.BLOB_READ_WRITE_TOKEN && !process.env.BLOB_STORE_ID;
 const keeping = () => process.env.SOLUTIONS_KEPT !== 'off';       // off: every question goes to a model
-const memory = new Map();       // on a developer's computer, without a store
+const cache = new Map();        // recently used immutable solutions in this instance
 const complain = (event, e) => console.error(event + ':', e?.status ?? '', String(e?.message || e).slice(0, 200));
 
 /* ---- the collection ---- */
 let collection = null;          // { byId, byName, byKey }, read once by each server instance
 async function readCollection() {
-  let zipped;
-  if (process.env.COLLECTION_FILE) zipped = readFileSync(process.env.COLLECTION_FILE);
-  else if (inMemory()) return { byId: new Map(), byName: new Map(), byKey: new Map() };
-  else {
-    const r = await get(COLLECTION, { access: 'private' });
-    if (!r || r.statusCode !== 200) throw new Error('the collection is not in the store');
-    zipped = Buffer.from(await new Response(r.stream).arrayBuffer());
-  }
-  const list = JSON.parse(gunzipSync(zipped).toString('utf8'));
+  const zipped = await collectionBytes();
+  const list = zipped ? JSON.parse(gunzipSync(zipped).toString('utf8')) : [];
   // An exercise with a condition ends with the solution of that condition: it is found only by
   // the same condition. One without a condition serves every condition: the page finds the constant.
   const byId = new Map(), byName = new Map(), byKey = new Map();
@@ -104,23 +94,23 @@ export async function findSolved(equation) {
   return null;
 }
 
+function cacheKept(name, text) {
+  if (cache.size >= 200) cache.clear();
+  cache.set(name, text);
+}
 async function readKept(name) {
-  if (memory.has(name)) return JSON.parse(memory.get(name));
-  if (inMemory()) return null;
-  const r = await get(KEPT + name + '.json', { access: 'private' });
-  if (!r || r.statusCode !== 200) return null;
-  const text = await new Response(r.stream).text();
-  if (memory.size > 200) memory.clear();
-  memory.set(name, text);
-  return JSON.parse(text);
+  if (cache.has(name)) return JSON.parse(cache.get(name));
+  const file = await read(KEPT + name + '.json');
+  if (!file) return null;
+  cacheKept(name, file.text);
+  return JSON.parse(file.text);
 }
 
 // What no check confirmed is given to nobody. It is laid aside for the one who looks after this
 // program: either the models were wrong, or the check was too strict.
 export async function keepRefused(equation, payload, check) {
-  if (inMemory()) return;
   const name = 'refused/' + new Date().toISOString().slice(0, 10) + '_' + (nameOfQuestion(equation) || 'not_readable') + '.json';
-  try { await put(name, JSON.stringify({ equation, check, ...payload }), { access: 'private', contentType: 'application/json', allowOverwrite: true }); }
+  try { await write(name, JSON.stringify({ equation, check, ...payload }), { always: true }); }
   catch (e) { complain('REFUSED SOLUTION NOT LAID ASIDE', e); }
 }
 
@@ -133,11 +123,11 @@ export async function keepSolved(equation, payload) {
   if (rest.second && rest.second.result === 'missing') rest.second = null;      // "could not be asked today" is not for tomorrow
   const text = JSON.stringify({ ...rest, equation: String(equation).slice(0, 300), at: new Date().toISOString() });
   try {
-    if (!inMemory()) await put(KEPT + name.exact + '.json', text, { access: 'private', contentType: 'application/json', allowOverwrite: false });
-    memory.set(name.exact, text);
+    await write(KEPT + name.exact + '.json', text, { fresh: true });
+    cacheKept(name.exact, text);
     return true;
   } catch (e) {
-    if (!/already exists/i.test(String(e?.message))) complain('NOT KEPT', e);
+    if (!(e instanceof Changed)) complain('NOT KEPT', e);
     return false;
   }
 }
