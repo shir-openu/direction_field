@@ -2,6 +2,7 @@
 import { link, mkdir, mkdtemp, readFile, readdir, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
 import { gzipSync } from 'node:zlib';
 import { checkOnServer, nameOfQuestion, readEquation } from '../api/_check.js';
 
@@ -56,17 +57,32 @@ async function optionalRead(path) {
   catch (e) { if (e.code === 'ENOENT') return null; throw e; }
 }
 
+// A sync client can briefly hold a just-published file or its empty stage.
+async function removeStaged(remove, path) {
+  for (let attempt=0; ; attempt++) {
+    try { await remove(path); return; }
+    catch (e) {
+      if (e.code==='ENOENT') return;
+      if (!['EBUSY','EPERM','ENOTEMPTY'].includes(e.code) || attempt>=7) throw e;
+      await delay(75*(attempt+1));
+    }
+  }
+}
+
 // Publish the manifest last. An identical retry can finish interrupted output;
 // two builders cannot replace each other's versioned files.
 async function publish(folder, outputs) {
   await mkdir(folder, {recursive:true});
+  const pending=new Map();
   for (const [name, bytes] of outputs) {
     const existing = await optionalRead(join(folder,name));
     if (existing && !existing.equals(bytes)) throw new Error('Output already differs: ' + name);
+    if (!existing) pending.set(name,bytes);
   }
+  if (!pending.size) return;
   const stage = await mkdtemp(join(folder,'.collection-'));
   try {
-    for (const [name, bytes] of outputs) {
+    for (const [name, bytes] of pending) {
       const prepared=join(stage,name), destination=join(folder,name);
       await writeFile(prepared,bytes);
       try { await link(prepared,destination); }
@@ -75,10 +91,8 @@ async function publish(folder, outputs) {
       }
     }
   } finally {
-    for (const name of outputs.keys()) {
-      try { await unlink(join(stage,name)); } catch (e) { if (e.code !== 'ENOENT') throw e; }
-    }
-    await rmdir(stage);
+    for (const name of pending.keys()) await removeStaged(unlink,join(stage,name));
+    await removeStaged(rmdir,stage);
   }
 }
 
