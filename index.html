@@ -1193,6 +1193,16 @@
       { name: "exp of y'",              eq: "e^(y') = x + y",               cat: "Implicit",           group: "Implicit" },
       { name: "Cubic in y'",            eq: "(y')^3 - x*y' + y = 0",        cat: "Implicit",           group: "Implicit" },
       { name: "Quadratic with x,y",     eq: "x*(y')^2 + y*y' - 1 = 0",      cat: "Implicit",           group: "Implicit" },
+
+      // ========== GROUP: HIGHER ORDER ==========
+      // No direction field; the gold button gives the full solution.
+      { name: "Constant coefficients",         eq: "y'' - 3y' + 2y = e^x", cat: "Higher order", group: "Higher order" },
+      { name: "Resonance",                     eq: "y'' + 4y = sin(2x)", cat: "Higher order", group: "Higher order" },
+      { name: "Variation of parameters",       eq: "y'' + y = tan(x)", cat: "Higher order", group: "Higher order" },
+      { name: "Cauchy-Euler",                  eq: "x^2 y'' - 2x y' + 2y = x^3", cat: "Higher order", group: "Higher order" },
+      { name: "Third order, initial values",   eq: "y''' - 6y'' + 11y' - 6y = 0, y(0)=0, y'(0)=1, y''(0)=0", cat: "Higher order", group: "Higher order" },
+      { name: "Boundary values",               eq: "y'' + 9y = 0, y(0)=1, y(pi/6)=2", cat: "Higher order", group: "Higher order" },
+      { name: "Nonlinear, x missing",          eq: "y y'' = (y')^2", cat: "Higher order", group: "Higher order" },
     ];
 
     // An equation that was chosen, not typed: into the field, and drawn.
