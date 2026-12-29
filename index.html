@@ -2111,7 +2111,7 @@
     const STORE_JOB = 'df.fullSolution.job', STORE_LAST = 'df.fullSolution.last';
     const STORE_KEY = 'df.fullSolution.key';      // the last licence key: { key, equation, good: it was not used up }
     const STORE_TODAY = 'df.fullSolution.today';  // the free solutions this phone started today: { day, n, last: the id of the last one }
-    const MAX_SILENCE = 20 * 60 * 1000, LAST_LIFE = 24 * 60 * 60 * 1000;
+    const MAX_SILENCE = 20 * 60 * 1000, AFTER_SLEEP = 2 * 60 * 1000, LAST_LIFE = 24 * 60 * 60 * 1000;
     const OFFLINE_WAIT = 'No connection at the moment. The solution is still being made. This page goes on by itself when the connection is back.';
     const OFFLINE_START = 'No connection. Check the network and press the button again.';
     function stored(key) { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; } }
@@ -2270,11 +2270,10 @@
     async function poll() {
       const job = solving;
       if (!job || job.asking) return;
-      const attempted = Date.now(), remaining = job.lastAnswer + MAX_SILENCE - attempted;
-      if (remaining <= 0) { pauseWait(job); return; }
+      const attempted = Date.now();
       job.asking = true;
       const controller = new AbortController();
-      const deadline = setTimeout(() => controller.abort(), Math.min(20000, remaining));
+      const deadline = setTimeout(() => controller.abort(), 20000);
       let data, status;
       try {
         const r = await fetch(askAt(job.id), { signal: controller.signal, cache: 'no-store' });
@@ -2311,9 +2310,12 @@
       tick();
       job.timer = setTimeout(poll, Date.now() - job.started < 60000 ? 3000 : 5000);
     }
+    // While the page was closed or the phone was asleep nobody asked, so that time is no silence of
+    // the service. It gets two minutes at least: a phone that wakes up is often without a network.
+    function listenAgain(job) { job.lastAnswer = Math.max(job.lastAnswer || job.started, Date.now() - MAX_SILENCE + AFTER_SLEEP); }
     function wait(saved, ode, firstPoll) {
-      solving = { ...saved, ode, first: saved.first || saved.id, lastAnswer: saved.lastAnswer || saved.started,
-        paid: !!saved.paid, retryDelay: navigator.onLine === false ? 1500 : 0 };
+      solving = { ...saved, ode, first: saved.first || saved.id, paid: !!saved.paid, retryDelay: navigator.onLine === false ? 1500 : 0 };
+      listenAgain(solving);
       saveJob(solving);
       fullSolutionBtn.classList.add('busy');
       clearInterval(solvingClock);
@@ -2324,6 +2326,7 @@
     }
     function wakePoll() {
       if (!solving) return;
+      listenAgain(solving);
       clearTimeout(solving.timer);
       if (solving.asking) solving.wakePending = true;
       else poll();
@@ -2376,7 +2379,7 @@
       // The app opens this page for one equation. What was on its way for another one is not
       // waited for: whoever asks for that one again finds it at the API.
       const other = inApp && job && job.equation !== String(new URLSearchParams(location.search).get('eq') || '').trim();
-      if (job && typeof job.id === 'string' && typeof job.equation === 'string' && Number.isFinite(job.started)) {
+      if (job && typeof job.id === 'string' && typeof job.equation === 'string' && Date.now() - job.started < LAST_LIFE) {
         if (!other && !job.paused) wait(job, compileOde(job.equation), 1000);
       }
       else store(STORE_JOB, null);

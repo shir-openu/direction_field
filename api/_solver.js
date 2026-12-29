@@ -110,11 +110,13 @@ export function tidy(solution, equation) {
   solution.equation_as_program = typeof solution.equation_as_program === 'string' ? solution.equation_as_program.trim().slice(0, 400) : '';
   const letters = lettersOf(equation, solution);
   const order = orderOf(equation || solution.equation_as_program);
+  let forCase = (f) => formulaOrNull(f, letters);
   if (order > 1) {
     letters.push('sech', 'csch');
     const names = Array.from({ length: order }, (_, i) => 'C' + (i + 1));
     const variables = letters.concat(names);
     const limit = formulaLimit(gs.series);
+    forCase = (f) => formulaOrNull(f, variables, limit);      // a case of a nonlinear family has constants of its own
     solution.general_solution = { y_of_x_and_C: formulaOrNull(gs.y_of_x_and_C, variables, limit), series: gs.series == null ? null :
       {about:gs.series.about, through_power:gs.series.through_power} };
     const p = solution.particular_solution;
@@ -126,7 +128,7 @@ export function tidy(solution, equation) {
     y_of_x_and_C: formulaOrNull(gs.y_of_x_and_C, letters),
   };
   solution.singular_solutions = (Array.isArray(solution.singular_solutions) ? solution.singular_solutions : [])
-    .map((s) => ({ latex: String(s.latex || ''), y_of_x: formulaOrNull(s.y_of_x, letters), explanation: String(s.explanation || '') }));
+    .map((s) => ({ latex: String(s.latex || ''), y_of_x: forCase(s.y_of_x), explanation: String(s.explanation || '') }));
   return solution;
 }
 
