@@ -11,33 +11,43 @@ let failed = 0;
 const expect = (name, got, want) => {
   const ok = typeof want === 'function' ? want(got) : JSON.stringify(got) === JSON.stringify(want);
   if (!ok) failed++;
-  console.log((ok ? 'ok   ' : 'FAIL ') + name + (ok ? '' : '   got ' + JSON.stringify(got)));
+  console.log((ok ? 'ok   ' : 'FAIL ') + name);
 };
 const call = async (handler, { method = 'POST', body, headers = {}, query = {} }) => {
   const res = { status(s) { this.code = s; return this; }, json(b) { this.body = b; return this; }, end() { return this; }, setHeader() {} };
   await handler({ method, body, headers, query }, res);
   return { status: res.code, body: res.body };
 };
-const good = { email: 'Asha.Rao@gmail.com', phone: '+91 98765 43210', study: 'btech', adult: true };
+const course="y'' + 4y = sin 2x";
+const good = { email: 'Asha.Rao@gmail.com', phone: '+91 98765 43210', study: 'btech', equation:course, adult: true };
 const send = (change, ip = '3.0.0.1') => call(join, { body: { ...good, ...change }, headers: { 'x-forwarded-for': ip } });
 const kept = async () => (await readDay(today())).joined || [];
 
-expect('what was written is put in order', detailsIn(good), { email: 'asha.rao@gmail.com', phone: '+919876543210', study: 'btech' });
+expect('what was written is put in order', detailsIn({...good,equation:'  '+course+'\n'}), { email: 'asha.rao@gmail.com', phone: '+919876543210', study: 'btech', equation:course });
+const spaced="x''(t) = t";
+expect('equation control characters are cleaned',detailsIn({...good,equation:"x''(t)\t=\nt"}).equation,spaced);
+const longest="y'="+String.fromCodePoint(0x1d465).repeat(297);
+const writings=["x''(t)=5","y\u2032\u2032+4y=0","dy/dt=-y","d2y/dx2=2x","d^2y/dx^2+y=0","D^2y+y=0","y^(n)=x","\\ddot{x}+x=0","\u1e8b = 5","x\u0308 = -x","x dy + y dx","y'=20",longest];
+expect('ordinary course notations and the Unicode limit are accepted',writings.every(e=>detailsIn({...good,equation:e}).equation===e),true);
+const message="Please write one differential equation, for example y'' + 4y = sin 2x";
+expect('missing, short, long and non-equations get the requested correction',
+  ['',null,{},'a=b',"y'=1",longest+'x','2x+3=4','hello there','ready = 1','INDIA = 3',"y'' + 4y"].every(e=>detailsIn({...good,equation:e}).error===message),true);
 expect('a number without the country is taken as well', detailsIn({ ...good, phone: '098765-43210' }).phone, '09876543210');
 expect('refused, each with its own sentence', [detailsIn({ ...good, email: 'asha' }), detailsIn({ ...good, email: 'a b@gmail.com' }), detailsIn({ ...good, phone: '12345' }), detailsIn({ ...good, phone: 'call me' }), detailsIn({ ...good, study: 'magic' }), detailsIn({ ...good, adult: false }), detailsIn({ ...good, adult: 'yes' }), detailsIn(null)].map((d) => /Google account|phone number|study|18 or older/.exec(d.error)?.[0]),
   ['Google account', 'Google account', 'phone number', 'phone number', 'study', '18 or older', '18 or older', 'Google account']);
 expect('a good form', [(await send({})).status, (await kept()).length], [200, 1]);
 expect('   sent twice: kept once', [(await send({}, '3.0.0.9')).status, (await kept()).length], [200, 1]);
 expect('   a bad one is not kept', [(await send({ email: 'x' })).status, (await kept()).length], [400, 1]);
+expect('   a form without its course equation is not kept',[(await send({equation:''})).status,(await kept()).length],[400,1]);
 expect('   a program that fills the hidden field learns nothing and leaves nothing', [(await send({ email: 'bot@x.com', website: 'http://x' })).status, (await kept()).length], [200, 1]);
 expect('   another method', (await call(join, { method: 'GET' })).status, 405);
 const text = JSON.stringify(await readDay(today()));
-expect('nobody can read a name, a number or an address on the server', ['asha', '98765', 'btech', '3.0.0'].filter((s) => text.toLowerCase().includes(s)), []);
+expect('contacts and the course equation only appear inside the sealed form', ['asha', '98765', 'btech', '3.0.0',course].filter((s) => text.toLowerCase().includes(s)), []);
 expect('   the same details look different each time', seal({ a: 1 }) === seal({ a: 1 }), false);
-expect('the longest details fit into the envelope', seal({ email: 'a'.repeat(64) + '@' + 'b'.repeat(60) + '.' + 'c'.repeat(20), phone: '+' + '9'.repeat(15), study: 'btech' }).length, 512);
+expect('the longest Unicode equation and contacts fit into one sealed envelope',seal({...good,email:'a'.repeat(64)+'@'+'b'.repeat(60)+'.'+'c'.repeat(20),equation:longest}).split('.').length,5);
 
 const money = (key, method = 'GET') => call(spending, { method, headers: { authorization: 'Bearer ' + key } });
-expect('the owner receives them, sealed, and not the marks of the addresses', (await money('the-spending-key')).body.joined.map((j) => [Object.keys(j), j.sealed.length]), [[['at', 'sealed'], 512]]);
+expect('the owner receives them, sealed, and not the marks of the addresses', (await money('the-spending-key')).body.joined.map((j) => [Object.keys(j), j.sealed.split('.').length]), [[['at', 'sealed'], 5]]);
 expect('   nobody else does', (await money('wrong')).status, 404);
 expect('   and they cost nothing', (await money('the-spending-key')).body.total_usd, 0);
 

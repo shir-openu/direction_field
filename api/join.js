@@ -1,16 +1,17 @@
 // api/join.js - the form of the students who join the test of the phone app (join/index.html).
 //
-//   POST { email, phone, study, adult: true }  ->  200 { ok: true }
+//   POST { email, phone, study, equation, adult: true }  ->  200 { ok: true }
 //
 // Whoever sends it is shown the way to the app at once. The details are sealed here with the
 // public half of a key (_join_key.js): nobody can read them on the server, not even its owner.
 // They are kept with the day's account (_ledger.js), like the reports; the owner's computer
 // fetches them within a quarter of an hour (spending.js) and opens them there.
 
-import { publicEncrypt, constants } from 'node:crypto';
+import { publicEncrypt, constants, createCipheriv, randomBytes } from 'node:crypto';
 import { addressOf, cors } from './_access.js';
 import { changeDay, markOf, today } from './_ledger.js';
 import { JOIN_PUBLIC_KEY } from './_join_key.js';
+import { courseEquation, equationError } from '../join/equation.js';
 
 // A whole college can stand behind one address, so an address may send many.
 const PER_ADDRESS = 60, PER_DAY = 300;
@@ -27,11 +28,23 @@ export function detailsIn(body) {
   if (!/^[a-z0-9._%+-]{1,64}@[a-z0-9.-]{1,60}\.[a-z]{2,20}$/.test(email)) return { error: 'Please write the e-mail address of the Google account on your phone.' };
   if (!/^\+?\d{8,15}$/.test(phone)) return { error: 'Please write your phone number, digits only.' };
   if (!STUDIES.includes(study)) return { error: 'Please choose what you study.' };
+  const equation=courseEquation(body?.equation);
+  if (!equation) return { error: equationError };
   if (body?.adult !== true) return { error: 'The test is for people who are 18 or older. Please tick the box.' };
-  return { email, phone, study };
+  return { email, phone, study, equation };
 }
 
-export const seal = (details) => publicEncrypt({ key: JOIN_PUBLIC_KEY, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256' }, Buffer.from(JSON.stringify(details))).toString('base64');
+// JWE compact serialization. Wrap a fresh content key with the same public key
+// as the earlier forms, so the entire Unicode form fits in one sealed record.
+const protectedHeader=Buffer.from(JSON.stringify({alg:'RSA-OAEP-256',enc:'A256GCM'})).toString('base64url');
+export function seal(details,publicKey=JOIN_PUBLIC_KEY) {
+  const key=randomBytes(32), iv=randomBytes(12);
+  const wrapped=publicEncrypt({key:publicKey,padding:constants.RSA_PKCS1_OAEP_PADDING,oaepHash:'sha256'},key);
+  const cipher=createCipheriv('aes-256-gcm',key,iv);
+  cipher.setAAD(Buffer.from(protectedHeader,'ascii'));
+  const encrypted=Buffer.concat([cipher.update(JSON.stringify(details),'utf8'),cipher.final()]);
+  return [protectedHeader,...[wrapped,iv,encrypted,cipher.getAuthTag()].map(v=>v.toString('base64url'))].join('.');
+}
 
 export default async function handler(req, res) {
   cors(req, res);
