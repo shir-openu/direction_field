@@ -1755,7 +1755,7 @@
       else if (access) notInApp();
       else showMessage('There is no connection to the solution service. Check your internet connection, go back and try again.', true);
     }
-    function notInApp() { showMessage('The full solution is not available in the app at the moment.', false); tellApp('failed'); }
+    function notInApp() { showMessage('The free test period is over, so the full solution is not available in the app for now. The drawing and the solved exercises stay open.', false); tellApp('failed'); }
 
     function closeSolution() {
       if (inApp) tellApp('close'); else solutionPanel.classList.remove('open');
