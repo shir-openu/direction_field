@@ -20,6 +20,10 @@ mkdirSync(SHOTS, { recursive: true });
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json' };
 const server = createServer((req, res) => {
+  if (req.url === '/seed') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end('<!doctype html>'); return;
+  }
   const file = path.join(ROOT, decodeURIComponent(req.url.split('?')[0]).replace(/^\/+/, '') || 'index.html');
   if (!file.startsWith(ROOT) || !existsSync(file)) { res.writeHead(404); res.end(); return; }
   res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream' });
@@ -70,7 +74,8 @@ async function openPage({ fixture, pollsBeforeDone = 2, viewport, theme, answer,
     return req.continue();
   });
   // Every case starts with nothing kept on the device from the case before it.
-  await page.goto(base + '/index.html', { waitUntil: 'domcontentloaded' });
+  // Seed same-origin storage without starting a public-page visit or a tour.
+  await page.goto(base + '/seed', { waitUntil: 'domcontentloaded' });
   await page.evaluate((k) => { localStorage.clear(); for (const name in k) localStorage.setItem(name, JSON.stringify(k[name])); }, kept);
   Object.assign(calls, { names: [], beacons: 0 });
   await page.goto(base + '/index.html' + query, { waitUntil: 'networkidle2' });
@@ -705,6 +710,78 @@ cases.push(async () => {
   ({ page, calls } = await open({ kept: { 'df.fullSolution.today': { day: 'Mon Jan 05 2026', n: 10, last: 'resp_old' } } }));
   await page.waitForSelector('#solutionClock', { timeout: 10000 });
   expect('24 on another day the count begins again', [calls.body.today, (await counted(page)).n], (v) => v.join() === '0,1');
+  await page.close();
+});
+
+// A hand-worked boundary problem, through the web checkout fixture and the app bridge.
+cases.push(async () => {
+  const equation = "y'' + 4y = 0, y(0)=0, y(pi/4)=1";
+  const query = '?' + new URLSearchParams({ eq: equation });
+  const solution = {
+    equation_as_program: "y''+4*y=0", equation_latex: "y''+4y=0,\\quad y(0)=0,\\quad y(\\pi/4)=1",
+    understood: 'The values of y are specified at two different points.',
+    classification: 'Second-order linear homogeneous equation with constant coefficients.', method: 'Use the characteristic equation.',
+    steps: [{ text: 'Solve the characteristic equation.', math: 'r^2+4=0,\\qquad r=\\pm 2i' },
+      { text: 'Write the two real independent solutions.', math: 'y=C_1\\cos(2x)+C_2\\sin(2x)' },
+      { text: 'Apply each boundary value.', math: 'C_1=0,\\qquad C_2=1' }],
+    has_closed_form: true, final_answer: { latex: 'y=C_1\\cos(2x)+C_2\\sin(2x)', remark: '' },
+    general_solution: { y_of_x_and_C: 'C1*cos(2*x)+C2*sin(2*x)' },
+    particular_solution: { latex: 'y=\\sin(2x)', y_of_x: 'sin(2*x)' },
+    check_substitution: [{ text: 'Differentiate twice and substitute.', math: "y''=-4\\sin(2x)=-4y" }],
+    check_numeric: [], domain: 'All real x.', existence_uniqueness: 'The leading coefficient is one. The two boundary equations determine both constants uniquely.',
+    irreversible_steps: '', singular_solutions: [], notes: '',
+  };
+  const done = { status: 200, body: { status: 'done', by: 'fixture', model: 'Test fixture', solution } };
+  const verdict = 'Checked on your device: the formula was differentiated and put into the equation at 12 points, for 4 choices of the constants.';
+  for (const [label, viewport] of [['wide', { width: 1360, height: 920 }], ['phone', phone]]) {
+    const { page, calls, errors } = await paidPage({ query, viewport }, (method,c,url) =>
+      method === 'POST' && url.endsWith('/api/full-solution') && c.body.licenceKey ? done : null);
+    await page.waitForSelector('#eqRendered .katex');
+    const canvas = await page.$('#canvas'), instruction = await canvas.evaluate(el => el.getAttribute('aria-label'));
+    expect('25 ' + label + ' discrete drawing instructions', instruction, 'An equation of order 2 has no direction field. Press the gold button for its full solution.');
+    if (await page.$eval('#mobileToggle', el => el.offsetHeight > 0 && !document.getElementById('arrowMode').offsetHeight)) await page.click('#mobileToggle');
+    await page.evaluate(async () => { await document.fonts.ready; window.scrollTo(0, 0); });
+    await page.screenshot({ path: path.join(SHOTS, 'order_03_' + label + '_before.png') });
+    const state = () => page.evaluate(() => [document.querySelector('#p1').textContent, document.querySelector('#canvas').toDataURL('image/png')]);
+    const before = await state();
+    await canvas.click();
+    await page.$eval('#arrowMode', el => { el.selectedIndex = (el.selectedIndex + 1) % el.options.length; el.dispatchEvent(new Event('change')); });
+    const after = await state();
+    expect('25 ' + label + ' points and field image stay fixed', after[0] === before[0] && after[1] === before[1] && after[1].startsWith('data:image/png'), true);
+    expect('25 ' + label + ' all controls are present', await page.evaluate(() =>
+      ['#p1','#p2','#p3','#arrowMode','#exportPng','#shareBtn','#exercisesBtn','#fullSolutionBtn'].every(s => document.querySelector(s)?.getBoundingClientRect().width > 0)), true);
+    // Capture just the local actions the Share and PNG buttons request.
+    const exported = await page.evaluate(async () => {
+      let url, png;
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async s => { url = s; } } });
+      const click = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function () { png = this.download === 'direction-field.png' && this.href.startsWith('data:image/png'); };
+      try { document.querySelector('#exportPng').click(); document.querySelector('#shareBtn').click(); }
+      finally { HTMLAnchorElement.prototype.click = click; }
+      await Promise.resolve();
+      return [png, new URL(url).searchParams.get('eq')];
+    });
+    expect('25 ' + label + ' PNG and shared equation', exported, v => v[0] && v[1] === equation);
+    await page.waitForFunction(() => !document.querySelector('.toast.show'), { timeout: 5000 });
+    await page.click('#fullSolutionBtn');
+    await page.waitForSelector('#licenceInput', { visible: true });
+    await page.type('#licenceInput', 'LOCAL-FIXTURE');
+    await page.click('#redeemBtn');
+    await page.waitForSelector('#solutionBox .sol-answer', { visible: true });
+    const seen = await read(page);
+    expect('25 ' + label + ' device verdict', seen.verdict, verdict);
+    expect('25 ' + label + ' checked particular and typeset steps', seen, v => v.katex > 3 && !v.katexErrors && !v.tables.length && /Conditions checked on your device: 2/.test(v.text));
+    expect('25 ' + label + ' graph points never submitted', calls.body, b => b.equation === equation && !('points' in b));
+    expect('25 ' + label + ' no page errors', errors.length, 0);
+    await page.screenshot({ path: path.join(SHOTS, 'order_03_' + label + '_solution.png') });
+    await page.close();
+  }
+  const { page, calls, errors } = await openPage({ app: true, viewport: phone, query: query + '&app=1',
+    answer: m => m === 'POST' ? done : null });
+  await page.waitForSelector('#solutionBox .sol-verdict');
+  expect('25 app bridge gets the same local verdict', (await read(page)).verdict, verdict);
+  expect('25 app bridge ignores graph points', calls.body, b => b.equation === equation && !('points' in b));
+  expect('25 app bridge has no page errors', errors.length, 0);
   await page.close();
 });
 

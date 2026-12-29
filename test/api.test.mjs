@@ -256,6 +256,31 @@ sent = creates().at(-1);
 expect('SOLUTION_MODEL / SOLUTION_EFFORT / SOLUTION_MAX_OUTPUT_TOKENS change the call without a change of code',
   [creates().length - n2, sent.body.model, sent.body.reasoning.effort, sent.body.max_output_tokens], [1, 'gpt-6.3-astra', 'high', 9000]);
 
+// Inspect a real SDK request received by the local stand-in and the matching
+// read-back cleaner. None of the three graph points is a boundary condition.
+const { startSolution, tidy } = await import('../api/_solver.js');
+const { INSTRUCTIONS_HIGHER, SOLUTION_SCHEMA_HIGHER } = await import('../api/_instructions.js');
+const { checkOnServer } = await import('../api/_check.js');
+const { cases: higherCases, family } = await import('./higher-cases.mjs');
+const [boundaryEq, right, wrong, particular] = higherCases[13];
+process.env.OPENAI_API_KEY = 'test-key';
+await startSolution(boundaryEq, [[8,9]], 'fixture');
+const request = creates().at(-1).body;
+const asked = JSON.parse(request.input[1].content);
+expect('higher-order prompt, schema and normalized data reach the fake provider',
+  [request.input[0].content, request.text.format.schema, asked.order, asked.conditions, 'points' in asked, JSON.parse(request.metadata.points)],
+  [INSTRUCTIONS_HIGHER, SOLUTION_SCHEMA_HIGHER, 2, [{ d: 0, x: 0, value: 0 }, { d: 0, x: Math.PI/4, value: 1 }], false, []]);
+const cleaned = tidy(family(right, particular), boundaryEq);
+expect('numbered constants and particular formula survive read-back', [cleaned.general_solution.y_of_x_and_C, cleaned.particular_solution.y_of_x], [right, particular]);
+expect('out-of-range integration constant is removed', tidy(family('C3*cos(x)', particular), boundaryEq).general_solution.y_of_x_and_C, null);
+for (const [eq, good, bad, p] of higherCases) {
+  expect('server checks the higher-order family and counterexample for ' + eq,
+    [checkOnServer(eq, family(good,p), []).status, checkOnServer(eq, family(bad,p), []).status], ['verified', 'mismatch']);
+}
+expect('server catches a different equation', checkOnServer(boundaryEq, { ...cleaned, equation_as_program: "y''+y=0" }, []).status, 'mismatch');
+expect('an unread higher-order term cannot be verified using the author replacement', checkOnServer("y''=erf(x)", {
+  ...cleaned, equation_as_program: "y''+4y=0",
+}, []).status, 'unverified');
 fake.close();
 out(failed ? '\nFAILED: ' + failed : '\nALL PASS');
 process.exit(failed ? 1 : 0);

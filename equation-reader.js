@@ -1,4 +1,4 @@
-/* equation-reader.js - reads a first-order equation the way people type it.
+/* equation-reader.js - reads an ordinary differential equation the way people type it.
 
    Why this exists (2026-12-28): two exercises of the course,
        (2x^2y+xy^2)*y' = 2x*y^2 + y^3 + x^4*cosx*e^(-y/x)      and      y'=(1-cos(xy))*exp(sin(xy))
@@ -18,7 +18,11 @@
    page always draws the equation as it was read, so a different meaning is seen at once. What
    can only be guessed is asked: x2 is most often an x^2 that lost its superscript on the way.
 
-   read(text) -> { ok: true,
+   read(text) sets order on every successful reading. At orders 2 through 8 the
+   result has residual(x,[y,y',...,y^(n)]) and conditions [{d,x,value},...].
+   key() identifies the equation independently of its typed conditions.
+   At order 1 the original result is:
+                  { ok: true,
                    slope(x, y)            y' at a point (NaN where there is none)
                    residual(x, y, m)      0 when the slope m satisfies the equation
                    several                true when y' does not appear to the first power only: such
@@ -109,7 +113,7 @@
   }
 
   /* ---------- tokens ----------  sp: there is a space before it */
-  function tokenize(s) {
+  function tokenize(s, higher) {
     var out = [], i = 0, sp = false, m;
     var loud = !/[a-z]/.test(s.replace(/\\[a-zA-Z]+/g, ''));                 // DY/DX = SIN(X): the caps lock is on
     var mine = {};                                                           // the letters of the derivative: kP is k times P in dP/dt = kP
@@ -120,6 +124,9 @@
     while (i < s.length) {
       var c = s.charAt(i), rest = s.slice(i);
       if (/\s/.test(c)) { sp = true; i++; continue; }
+      if (higher && (m = /^@([1-8])/.exec(rest))) {
+        push({ t: 'id', n: m[0] }); i += m[0].length; continue;
+      }
       m = /^(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+(?![\d.]*\s*\^))?/.exec(rest);
       if (m && !sp && i && /[A-Za-z]/.test(s.charAt(i - 1)) && end().t === 'id' && end().n !== 'pi') {      // a figure right behind a letter
         var last = end(), low = last.n.toLowerCase();
@@ -480,6 +487,9 @@
     return 4;
   }
   function spelled(n) { return n === 'm' ? "y'" : n; }
+  function derivativeName(d, latex) {
+    return d < 4 ? 'y' + "'".repeat(d) : latex ? 'y^{(' + d + ')}' : 'y^(' + d + ')';
+  }
   function opensWithMinus(a) { while (a.t === '*' || a.t === '/' && !a.frac) a = a.a; return a.t === 'neg'; }
 
   function plain(a) {
@@ -487,6 +497,7 @@
     function left(b) { return b.t === 'neg' ? plain(b) : in_(b, 2); }           // -a*b is (-a)*b
     function right(b, min) { return opensWithMinus(b) ? '(' + plain(b) + ')' : in_(b, min); }
     switch (a.t) {
+      case 'der': return derivativeName(a.d, false);
       case 'num': return a.s || String(a.v);
       case 'const': case 'par': return a.n;
       case 'var': return spelled(a.n);
@@ -496,7 +507,7 @@
       case '-': return plain(a.a) + ' - ' + right(a.b, 2);
       case '*': return left(a.a) + '*' + (a.b.t === '/' ? '(' + plain(a.b) + ')' : right(a.b, 2));
       case '/': return left(a.a) + '/' + in_(a.b, 3);
-      case '^': return (a.a.t === 'var' && a.a.n === 'm' ? "(y')" : in_(a.a, 4)) + '^' + in_(a.b, 4);
+      case '^': return (a.a.t === 'der' ? '(' + plain(a.a) + ')' : a.a.t === 'var' && a.a.n === 'm' ? "(y')" : in_(a.a, 4)) + '^' + in_(a.b, 4);
     }
     return '';
   }
@@ -510,6 +521,7 @@
     function right(b, min, m) { return opensWithMinus(b) ? br(tex(b, flat)) : in_(b, min, m); }
     function of(name, b) { return b.t === 'fn' && b.n === 'abs' ? name + tex(b, flat) : !more && simple(b) ? name + ' ' + tex(b, flat) : name + br(tex(b, flat)); }
     switch (a.t) {
+      case 'der': return derivativeName(a.d, true);
       case 'num': return a.s || String(a.v);
       case 'const': case 'par':
         var name = a.n.split('_'), index = name[1] || '';
@@ -531,6 +543,7 @@
         return l + (named || last.t === 'fn' && !DRAWN[last.n] ? '\\,' : ' ') + r;
       case '/': return flat ? left(a.a, true) + '/' + in_(a.b, 3, more) : '\\frac{' + tex(a.a) + '}{' + tex(a.b) + '}';
       case '^':
+        if (a.a.t === 'der') return br(tex(a.a, flat)) + '^{' + tex(a.b, true) + '}';
         if (a.a.t === 'fn' && !DRAWN[a.a.n] && a.a.n !== 'exp' && a.b.t === 'num') return of((TEX[a.a.n] || '\\' + a.a.n) + '^{' + tex(a.b, true) + '}', a.a.a);   // cos^2 x
         if (a.a.t === 'var' && a.a.n === 'm') return "\\left(y'\\right)^{" + tex(a.b, true) + '}';
         return (strength(a.a) < 4 || a.a.t === 'fn' && !DRAWN[a.a.n] ? br(tex(a.a, flat)) : tex(a.a, flat)) + '^{' + tex(a.b, true) + '}';
@@ -628,7 +641,11 @@
     var s = clean(text);
     if (!s.trim()) fail('Type an equation first.');
     if (s.length > 500) fail('This equation is too long.');
-    var parts = split(tokenize(s), ',;').filter(function (p) { return p.length; });
+    var tokens = tokenize(s);
+    if (s.includes('=') && !tokens.some(k => k.t === "'" || k.t === 'd' || k.n === 'D')) {
+      tokens = tokens.flatMap(k => k.t === 'id' && k.n === 'p' ? [{ ...k, n: 'y' }, { t: "'" }] : [k]);
+    }
+    var parts = split(tokens, ',;').filter(function (p) { return p.length; });
     // A condition can also stand right after the equation, with nothing but a space between.
     var initial = [], values = {}, eq = null;
     parts.forEach(function (p) {
@@ -680,6 +697,8 @@
     var slopeOf = slopeFunction(), residual = compute(F);
     return {
       ok: true,
+      order: 1,
+      conditions: initial.map(p => ({ d: 0, x: p[0], value: p[1] })),
       explicit: explicit,
       several: !straight,
       slope: function (x, y) { var v = slopeOf(x, y); return finite(v) ? v : NaN; },
@@ -760,13 +779,249 @@
     return found && !has(out, ['dx', 'dy', 'm']) ? out : null;
   }
 
+  // A differential operator is a polynomial in D until it is applied to y.
+  // Its coefficients are expressions, kept on the left of each derivative.
+  function expandOperators(tree) {
+    const zero = () => num(0);
+    function combine(p, q, minus) {
+      return Array.from({ length: Math.max(p.length, q.length) }, (_, i) =>
+        (minus ? sub : add)(p[i] || zero(), q[i] || zero()));
+    }
+    function product(p, q) {
+      if (p.length + q.length - 2 > 8) fail('This page reads derivatives up to order 8.');
+      if (p.length > 1 && q.some(k => has(k, ['x']))) {
+        fail('Please expand this composition with the product rule because a coefficient depends on x.');
+      }
+      const out = Array.from({ length: p.length + q.length - 1 }, zero);
+      p.forEach((a, i) => q.forEach((b, j) => { out[i + j] = add(out[i + j], mul(a, b)); }));
+      return out;
+    }
+    function invalid() { fail('Write each differential operator acting on the dependent variable.'); }
+    function coefficient(k) {
+      if (!k.a) return k;
+      const a = coefficient(k.a), b = k.b && coefficient(k.b);
+      if (a.t === 'num' && (!b || b.t === 'num')) {
+        const v = scalar({ ...k, a, b }, 0, [], {});
+        if (finite(v)) return num(v);
+      }
+      return { ...k, a, ...(b && { b }) };
+    }
+    function visit(k) {
+      if (k.t === 'var' && k.n === 'D') return { poly: [zero(), num(1)] };
+      if (!k.a) return { expr: k };
+      const left = visit(k.a), right = k.b && visit(k.b);
+      if (!left.poly && !(right && right.poly)) return { expr: { ...k, a: left.expr, ...(right && { b: right.expr }) } };
+      if (k.t === 'neg') return { poly: left.poly.map(a => sub(zero(), a)) };
+      if (!right) return invalid();
+      if (k.t === '*' && left.poly && right.expr && right.expr.t === 'var' && right.expr.n === 'y') {
+        return { expr: left.poly.reduceRight((sum, item, i) => {
+          const coeff = coefficient(item), variable = i ? { t: 'der', d: i } : right.expr;
+          return coeff.t === 'num' && coeff.v < 0 ? sub(sum, mul(num(-coeff.v), variable)) : add(sum, mul(coeff, variable));
+        }, zero()) };
+      }
+      if ([left.expr, right.expr].some(a => a && has(a, ['y']))) return invalid();
+      const p = left.poly || [left.expr], q = right.poly || [right.expr];
+      if (k.t === '+' || k.t === '-') return { poly: combine(p, q, k.t === '-') };
+      if (k.t === '*') return { poly: product(p, q) };
+      if (k.t === '^' && left.poly && right.expr && right.expr.t === 'num') {
+        const power = right.expr.v;
+        if (!Number.isInteger(power) || power < 0 || power > 8) fail('Use a differential operator of integer order from 1 to 8.');
+        let result = [num(1)];
+        for (let i = 0; i < power; i++) result = product(result, p);
+        return { poly: result };
+      }
+      return invalid();
+    }
+    const result = visit(tree);
+    return result.expr || invalid();
+  }
+
+  function scalar(k, x, values, params) {
+    switch (k.t) {
+      case 'num': return k.v;
+      case 'const': return k.n === 'pi' ? Math.PI : Math.E;
+      case 'par': return params[k.n];
+      case 'der': return values[k.d];
+      case 'var': return k.n === 'x' ? x : values[0];
+      case 'neg': return -scalar(k.a, x, values, params);
+      case 'fn': return RUN[k.n](scalar(k.a, x, values, params));
+    }
+    const a = scalar(k.a, x, values, params), b = scalar(k.b, x, values, params);
+    switch (k.t) {
+      case '+': return a + b;
+      case '-': return a - b;
+      case '*': return a * b;
+      case '/': return a / b;
+      case '^': { const r = ratio(k.b); return r ? oddRoot(a, r[0], r[1]) : Math.pow(a, b); }
+    }
+    return NaN;
+  }
+
+  function readHigher(input, detected) {
+    const raw = String(input == null ? '' : input);
+    if (/\\partial\b|\u2202/.test(raw)) fail('This page reads ordinary differential equations in one independent variable.');
+    const s = clean(raw).replace(/[\u2034]/g, "'''").replace(/[\u2057]/g, "''''");
+    const dot = /\\ddot\s*(?:\{\s*([a-zA-Z])\s*\}|([a-zA-Z]))/g;
+    // Only parentheses explicitly typed around the order denote y^(n).
+    // A superscript such as y-squared, normalised by clean(), stays a power.
+    const ordinal = /([A-Za-z])\s*\^\s*(?:\{\s*\((\d+)\)\s*\}|\((\d+)\))/g;
+    const main = s.split(/[,;]/)[0];
+    const operator = /D(?=\s*(?:\^|[+*)\-y]))/.test(main) && /=/.test(main) &&
+      (!/[A-Za-z]\s*'|d\s*[A-Za-z]\s*[/}]|\\dot/.test(main) || /D\s*\^\s*[2-9]\s*\*?\s*y/.test(main));
+    const hasHigher = /'{2,}|\\ddot|d\s*(?:\^\s*[({]?\s*)?[2-9]\s*[)}]?\s*[A-Za-z]/.test(s);
+    const writtenOrder = Array.from(raw.matchAll(ordinal)).filter(m => Number(m[2] || m[3]) >= 2);
+    if (!hasHigher && !operator && !writtenOrder.length) return null;
+    if (raw.length > 500) fail('This equation is too long.');
+    if (s.includes('@')) fail('The sign @ is not part of an equation.');
+    let dep = null, ind = null;
+    function names(y, x) {
+      if (dep && dep !== y) fail('This page reads one unknown function at a time.');
+      if (x && (x === y || ind && ind !== x)) fail('Use one independent variable for all the derivatives.');
+      dep = y; if (x) ind = x;
+    }
+    function mark(y, d, x) {
+      if (!Number.isInteger(d) || d > 8 || d < 1) fail('This page reads derivatives of orders 1 through 8.');
+      detected.order = Math.max(detected.order, d);
+      names(y, x);
+      return ' @' + d + ' ';
+    }
+    let text = s.replace(dot, (_, a, b) => (a || b) + "''");
+    text = text.replace(/(d[A-Za-z]?)\s*\^\s*(?:\{(\d+)\}|\((\d+)\))/g, (_, d, a, b) => d + '^' + (a || b))
+      .replace(/\\frac\s*\{\s*(d\s*(?:\^?\d+\s*)?[A-Za-z])\s*\}\s*\{\s*(d\s*[A-Za-z](?:\s*\^?\d+)?)\s*\}/g, '$1/$2')
+      .replace(/d\s*(?:\^?(\d+)\s*)?([A-Za-z])\s*\/\s*d\s*([A-Za-z])(?:\s*\^?(\d+))?/g, (_, n, y, x, m) => {
+        if (+(n || 1) !== +(m || 1)) fail('The two derivative orders in the fraction must match.');
+        return mark(y, +(n || 1), x);
+      })
+      .replace(/([A-Za-z])\s*('+)(?:\s*\(\s*([A-Za-z])\s*\))?/g, (_, y, primes, x) => mark(y, primes.length, x));
+    if (operator) {
+      names('y', 'x');
+      for (const m of main.matchAll(/D\s*\^\s*[\{(]?\s*([2-8])/g)) detected.order = Math.max(detected.order, +m[1]);
+    }
+    const candidates = new Set(writtenOrder.map(m => m[1]));
+    if (!dep && !operator && !hasHigher) {
+      // With no derivative or equals sign, x^(2) is still an ordinary slope expression.
+      if (!s.includes('=') || !candidates.has('y') && !/^\s*[A-Za-z]\s*\^\s*\{?\(/.test(s)) return null;
+      dep = candidates.has('y') ? 'y' : writtenOrder[0][1];
+    }
+    if (candidates.has(dep)) {
+      text = text.replace(ordinal, (all, y, a, b, at) => {
+        if (y !== dep || +(a || b) < 2 || !raw.includes(all)) return all;
+        // When an explicit first-order left side is present, its RHS still uses ordinary powers.
+        if (!hasHigher && /^\s*@1\s*=/.test(text) && at > text.indexOf('=')) return all;
+        return mark(y, +(a || b));
+      });
+    }
+    if (!operator && !/@[2-8]/.test(text)) return null;
+    const groups = split(tokenize(text, true), ',;').filter(g => g.length);
+    const conditions = [], given = {}, constants = {}, renamed = {};
+    let equation;
+    for (const group of groups) {
+      const c = condition(group), v = c || group[0].n === dep || group[0].n?.startsWith('@') ? null : value(group);
+      if (c) {
+        const n = group[0].n;
+        if (n !== dep && n[0] !== '@') fail('Conditions must refer to the same unknown function as the equation.');
+        conditions.push({ d: n[0] === '@' ? Number(n.slice(1)) : 0, x: c[0], value: c[1] });
+      } else if (v) given[v[0]] = v[1];
+      else if (!group.some(k => k.t === 'rel')) {
+        if (equation) fail('This page reads one ordinary differential equation at a time.');
+        equation = group;
+      }
+    }
+    if (!equation) fail('Type one ordinary differential equation.');
+    ind = ind || (dep === 'x' || dep !== 't' && equation.some(k => k.n === 't') ? 't' : 'x');
+    if (dep !== 'y') renamed[dep] = 'y';
+    if (ind !== 'x') renamed[ind] = 'x';
+    const sides = split(equation, '=');
+    if (sides.length !== 2 || sides.some(side => !side.length)) fail('Write one equation with a single equals sign.');
+    const trees = sides.map(tokens => {
+      // Keep the argument of the dependent function distinct from multiplication.
+      for (let i = 0; i + 3 < tokens.length; i++) {
+        if (tokens[i].t !== 'id' || tokens[i + 1].t !== '(' || tokens[i + 2].t !== 'id') continue;
+        const arg = tokens[i + 2].n;
+        if (tokens[i + 3].t === ',') fail('This page reads one ordinary differential equation in one independent variable.');
+        if (tokens[i + 3].t !== ')' || arg !== ind && !/^[xyt]$/.test(arg)) continue;
+        if (tokens[i].n === dep || tokens[i].n[0] === '@') {
+          if (arg !== ind) fail('Use one independent variable for all the derivatives.');
+          tokens.splice(i + 1, 3);
+        } else if (tokens[i].n !== ind) fail('This page reads one unknown function at a time.');
+      }
+      const tree = parse(tokens, { [dep]: true });
+      each(tree, k => {
+        if (k.t !== 'var') return;
+        if (k.n[0] === '@') { k.t = 'der'; k.d = Number(k.n.slice(1)); }
+        else if (k.n === dep) k.n = 'y';
+        else if (k.n === ind) k.n = 'x';
+        else if (!(operator && k.n === 'D')) {
+          k.t = 'par'; constants[k.n] = Object.hasOwn(given, k.n) ? given[k.n] : 1;
+        }
+      });
+      const expanded = operator ? expandOperators(tree) : tree;
+      each(expanded, k => { if (k.t === 'der') detected.order = Math.max(detected.order, k.d); });
+      return expanded;
+    });
+    const [L, R] = trees;
+    let order = 0;
+    trees.forEach(tree => each(tree, k => { if (k.t === 'der') order = Math.max(order, k.d); }));
+    const display = plain(L) + ' = ' + plain(R);
+    if (order < 2) {
+      if (operator && order === 1) return build(display + Object.entries(given).map(([k,v]) => ', ' + k + '=' + v).join('') +
+        conditions.map(c => ', y(' + c.x + ')=' + c.value).join(''));
+      fail('Write an equation containing a derivative.');
+    }
+    if (conditions.some(c => c.d >= order)) fail('Use boundary or initial data below the order of the equation.');
+    const terms = [];
+    function collect(k, sign) {
+      if (k.t === '+' || k.t === '-') { collect(k.a, sign); collect(k.b, k.t === '+' ? sign : -sign); }
+      else terms.push([k, sign]);
+    }
+    collect(L, 1); collect(R, -1);
+    // A common multiplier may enclose a sum: its largest term still sets the
+    // tolerance when two large terms inside those parentheses cancel.
+    function magnitude(k, x, jet, params) {
+      if (k.t === '+' || k.t === '-') return Math.max(magnitude(k.a, x, jet, params), magnitude(k.b, x, jet, params));
+      if (k.t === 'neg') return magnitude(k.a, x, jet, params);
+      if (k.t === '*') return magnitude(k.a, x, jet, params) * magnitude(k.b, x, jet, params);
+      if (k.t === '/') return magnitude(k.a, x, jet, params) / Math.abs(scalar(k.b, x, jet, params));
+      return Math.abs(scalar(k, x, jet, params));
+    }
+    function evaluate(x, jet, params) {
+      let residual = 0, scale = 0;
+      for (const [k, sign] of terms) {
+        const v = scalar(k, x, jet, params);
+        residual += sign * v; scale = Math.max(scale, magnitude(k, x, jet, params));
+      }
+      return { residual, scale };
+    }
+    function key() {
+      const letters = Object.keys(constants).sort(), probes = [];
+      const params = Object.fromEntries(letters.map((n, i) => [n, 1.3 + 0.41 * i]));
+      for (const [x, y] of PLACES) {
+        const row = Array.from({ length: 7 }, (_, j) => {
+          const jet = Array.from({ length: order + 1 }, (_, k) => y + 2 * Math.sin((j + 1.1) * (k + 1.7) + x));
+          return evaluate(x, jet, params).residual;
+        });
+        probes.push(...row);
+      }
+      // Cancel one constant multiplier across the entire equation. Cancelling
+      // a separate multiplier at each x would erase zeros of a leading coefficient.
+      const pivot = probes.reduce((best, v) => finite(v) && Math.abs(v) > Math.abs(best) ? v : best, 0);
+      const values = pivot ? probes.map(v => finite(v) ? Number((v / pivot).toPrecision(8)) : '_').join(',') : display;
+      return 'h' + order + '-' + hash(letters.join() + '|' + values);
+    }
+    return { ok: true, order, plain: display, tex: tex(L) + '=' + tex(R), renamed, constants, conditions,
+      initial: [], residual: (x, jet) => evaluate(x, jet, constants).residual,
+      residualTerms: (x, jet) => evaluate(x, jet, constants), key };
+  }
+
   function read(text) {
-    try { return build(text); }
+    const detected = { order: 1 };
+    try { return readHigher(text, detected) || build(text); }
     catch (e) {
       // Somebody else may be able to read what this program cannot - but only if it is an
       // equation: with an = or with a derivative in it.
       var equation = /=|['\u2019\u2032]|\bd\s?[a-zA-Z]\b|\\dot|\\prime/.test(String(text));
-      return { ok: false, error: e && e.reader ? e.message : 'I cannot read this equation.', unknown: equation && (!e || !e.reader || !!e.unknown) };
+      return { ok: false, error: e && e.reader ? e.message : 'I cannot read this equation.',
+        unknown: equation && (!e || !e.reader || !!e.unknown), ...(detected.order > 1 && { order: detected.order }) };
     }
   }
 

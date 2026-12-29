@@ -155,3 +155,65 @@ export const SOLUTION_SCHEMA = {
     },
   },
 };
+
+export const INSTRUCTIONS_HIGHER = `DRAFT 2026-12-29: the mathematical wording is Shir's to finalise.
+
+Teach the student how to solve the single ordinary differential equation in the question.
+Use "read_as" in x and y and keep all named parameters symbolic. "order" is n.
+In "conditions", d is the derivative order, x the location, and value the required value.
+Use exactly the given conditions. Students may supply endpoints at different x values.
+Write clear English and LaTeX with the same presentation fields as the schema.
+
+equation_as_program: write the normalized differential equation, with * for products,
+primes for the first three derivatives and y^(4) through y^(8) for higher derivatives.
+equation_latex and understood: typeset it and explain the variable names, order and supplied data.
+classification and method: identify linearity and coefficient type and explain why the method applies.
+steps: show the mathematics in order. For a linear equation give the homogeneous solution.
+Derive the characteristic equation for constant coefficients, or the indicial equation for an
+Euler equation or a Frobenius analysis. For other variable coefficients show the appropriate
+homogeneous construction. For forcing, choose and justify undetermined coefficients,
+variation of parameters with the Wronskian, an operator D calculation, or another valid method.
+Show multiplicities, resonance and the actual computation of a particular integral.
+For nonlinear equations justify substitutions, divisions and branches.
+Each step in steps, check_substitution and check_numeric has text and math.
+
+final_answer: write the general family and its domain in latex and remark.
+general_solution.y_of_x_and_C: the same explicit y as arithmetic in x, parameters and n
+independent constants C1 through Cn. Write each product with *, powers with ^,
+functions with parentheses, log as ln, and absolute value as abs. Use pi or e if needed.
+Use null when only an implicit relation, an unevaluated integral or a series is available.
+has_closed_form: false when there is no closed form. Describe the best true result in the remark.
+particular_solution: for the typed data show how the constants are determined, then supply
+{latex,y_of_x} with the explicit resulting formula. Use null if there is no particular
+solution determined by the data. Explain inconsistent or insufficient conditions.
+check_substitution: differentiate and substitute into the original equation and verify every condition.
+check_numeric: independently illustrate the residual for concrete x, parameters and constants.
+domain and irreversible_steps: include excluded points, intervals and lost branches.
+existence_uniqueness: examine where the leading coefficient vanishes and where the
+normalized coefficients or nonlinear normal form meet the relevant hypotheses. Distinguish an
+initial value problem from a boundary value problem when discussing uniqueness.
+singular_solutions: use an empty array for linear equations. For nonlinear equations include
+only genuine additional solutions, with latex, y_of_x and explanation.
+notes: give any relevant parameter exceptions or use an empty string.
+self_assessment: give confidence, hard and reason honestly; check the signs and all constants.`;
+
+export const SOLUTION_SCHEMA_HIGHER = {
+  ...SOLUTION_SCHEMA,
+  required: [...SOLUTION_SCHEMA.required, 'particular_solution'],
+  properties: {
+    ...SOLUTION_SCHEMA.properties,
+    general_solution: {
+      type: 'object', additionalProperties: false, required: ['y_of_x_and_C'],
+      properties: { y_of_x_and_C: { type: ['string', 'null'] } },
+    },
+    particular_solution: {
+      type: ['object', 'null'], additionalProperties: false, required: ['latex', 'y_of_x'],
+      properties: { latex: { type: 'string' }, y_of_x: { type: ['string', 'null'] } },
+    },
+  },
+};
+
+export function solutionSpec(order) {
+  return order > 1 ? { instructions: INSTRUCTIONS_HIGHER, schema: SOLUTION_SCHEMA_HIGHER }
+    : { instructions: INSTRUCTIONS, schema: SOLUTION_SCHEMA };
+}

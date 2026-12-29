@@ -1,6 +1,7 @@
 // node test/equation-reader.test.mjs
 // The reader of equations: what people type, and what it must be read as.
 import '../equation-reader.js';
+import { cases } from './higher-cases.mjs';
 const { read } = globalThis.DFRead;
 let failed = 0, passed = 0;
 const show = (r) => r.ok ? r.plain : 'NOT READ: ' + r.error;
@@ -83,7 +84,7 @@ function refused(text, words, unknown) {
 }
 refused("y' = x2 + y2", /Is "x2" a power/, false);
 refused("y' = e2x", /Is "e2" a power/, false);
-refused("y'' + y = 0", /second derivative/, false);
+refused("y'' + z' = 0", /one unknown/, false);
 refused('x^2 + y^2 = 1', /no y' in this equation/, false);
 refused("y' = x/", /ends too soon/, false);
 refused("y' = (x+1", /not closed/, false);
@@ -111,5 +112,45 @@ for (const t of ["y' = -x^2 - (-y)", "y' = x - (y - 1)", "y' = x/(y/2)", "y' = (
   check('written in LaTeX and read again: ' + t, c.ok && c.key() === a.key(), a.tex + ' -> ' + show(c));
 }
 
+for (const [input] of cases) {
+  const r = read(input);
+  check('higher-order reading: ' + input, r.ok && r.order >= 2 && !('slope' in r), show(r));
+  if (r.ok) for (const display of [r.plain, r.tex]) {
+    const other = read(display);
+    check('higher-order display round trip: ' + display, other.ok && other.key() === r.key(), show(other));
+  }
+}
+const oscillator = read("y''+4y=0");
+check('a change in residual units keeps the equation key', read("1e-15*(y''+4y)=0").key() === oscillator.key(), '');
+check('a vanishing leading coefficient has its own key', read("x*(y''+4y)=0").key() !== oscillator.key(), '');
+check('mixed D and prime notation', read("D^2y+y'=0").key() === read("y''+y'=0").key(), '');
+for (const s of ["y''(x)", 'd2y/dx2', 'd^2y/dx^2', '\\frac{d^2y}{dx^2}', '\\ddot{y}', 'D^2 y', 'y^(2)', 'y^{(2)}']) {
+  const r = read(s + '+4y=0');
+  check(s + ' has the same residual and key', r.ok && r.key() === oscillator.key() && r.residual(2, [3, 8, -12]) === 0, show(r));
+}
+for (let n = 2; n <= 8; n++) {
+  const p = read('y' + "'".repeat(n) + '=x'), t = read('y^{(' + n + ')}=x');
+  check('order ' + n + ' derivative', p.order === n && t.ok && p.key() === t.key(), show(p));
+}
+for (const [lhs, rhs] of [
+  ['(D - 1)^2 (D + 2)y', "y'''-3y'+2y"], ['(x^2 D^2 - x D + 1)y', "x^2*y''-x*y'+y"],
+  ['m\\ddot x+c\\dot x+kx', "m*y'' + c*y' + k*y"],
+]) {
+  const p = read(lhs + '=0'), t = read(rhs + '=0');
+  check('operator or renamed form: ' + lhs, p.ok && t.ok && p.key() === t.key(), show(p));
+}
+const bc = read("y''+4y=0, y(0)=0, y(pi/4)=1, y'(0)=2");
+check('typed derivative and boundary data', JSON.stringify(bc.conditions) === JSON.stringify([
+  { d: 0, x: 0, value: 0 }, { d: 0, x: Math.PI / 4, value: 1 }, { d: 1, x: 0, value: 2 }]), show(bc));
+refused('(D+1)(x D+1)y=0', /product rule/, false);
+refused("y''=z(x)", /one unknown/, false);
+refused('\\partial^2 u/\\partial x^2=0', /ordinary differential/, false);
+refused("y''=0; z''=0", /one unknown/, false);
+refused("y^(9)=x", /through 8/, false);
+for (const [a,b] of [['p^2-5p+6=0', "(y')^2-5y'+6=0"], ['y=px+a/p', "y=y'x+a/y'"],
+  ["y'=tan^-1 y", "y'=atan(y)"], ["y'=sin^{-1}(x)", "y'=asin(x)"]]) {
+  check(a, read(a).key() === read(b).key(), show(read(a)));
+}
+check('p stays a parameter beside dy/dx', read('dy/dx=p*x').constants.p === 1, '');
 console.log((failed ? '\nFAILED: ' + failed : '\nALL PASS') + '   (' + passed + ' checks)');
 process.exit(failed ? 1 : 0);

@@ -5,6 +5,10 @@
    the direction field already does, and see whether the analytic solution agrees. It runs here, on the student's device, from the equation alone: it costs
    no tokens and it does not depend on the model that wrote the solution.
 
+   For higher orders verifyHigher differentiates the explicit formula by Taylor
+   arithmetic, substitutes it into the ODE and uses mixed derivatives to test
+   constant independence. Typed boundary data are checked on the particular formula.
+
    What is checked, for y' = f(x,y) and a general solution given as
      C_of_x_and_y   an expression of x and y that is constant along every solution curve
      y_of_x_and_C   the same solution solved for y (optional)
@@ -37,6 +41,7 @@
     sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh,
     sec: function (v) { return 1 / Math.cos(v); },
     csc: function (v) { return 1 / Math.sin(v); },
+    sech: function (v) { return 1 / Math.cosh(v); }, csch: function (v) { return 1 / Math.sinh(v); },
     cot: function (v) { return 1 / Math.tan(v); },
     asinh: Math.asinh, acosh: Math.acosh, atanh: Math.atanh, coth: function (v) { return 1 / Math.tanh(v); },
     exp: Math.exp, ln: Math.log, log: Math.log, log10: Math.log10,
@@ -63,7 +68,7 @@
   }
 
   // compile('C*exp(x^2) - x^2 - 1', ['x','C']) -> function ({x, C}) -> number
-  function compile(src, vars) {
+  function parseFormula(src, vars) {
     if (typeof src !== 'string' || !src.trim()) throw new Error('empty expression');
     if (src.length > 600) throw new Error('expression too long');
     var toks = tokenize(src.replace(/\u2212/g, '-').replace(/[\u00b7\u00d7]/g, '*').replace(/\*\*/g, '^'));
@@ -78,9 +83,7 @@
         var k = peek();
         if (!k || (k.t !== '+' && k.t !== '-')) return left;
         pos++;
-        left = (function (a, b, minus) {
-          return minus ? function (env) { return a(env) - b(env); } : function (env) { return a(env) + b(env); };
-        })(left, term(), k.t === '-');
+        left = { t: k.t, a: left, b: term() };
       }
     }
     function term() {
@@ -89,17 +92,15 @@
         var k = peek();
         if (k && (k.t === '*' || k.t === '/')) {
           pos++;
-          left = (function (a, b, div) {
-            return div ? function (env) { return a(env) / b(env); } : function (env) { return a(env) * b(env); };
-          })(left, unary(), k.t === '/');
+          left = { t: k.t, a: left, b: unary() };
         } else if (startsAtom(k)) {          // 2x, 3(x+1), (x)(y)
-          left = (function (a, b) { return function (env) { return a(env) * b(env); }; })(left, power());
+          left = { t: '*', a: left, b: power() };
         } else return left;
       }
     }
     function unary() {
       var k = peek();
-      if (k && k.t === '-') { pos++; var a = unary(); return function (env) { return -a(env); }; }
+      if (k && k.t === '-') { pos++; return { t: 'neg', a: unary() }; }
       if (k && k.t === '+') { pos++; return unary(); }
       return power();
     }
@@ -109,8 +110,7 @@
         pos++;
         var r = oddRatio(), ex = unary();
         // x^(1/3) is a real root for a negative x too, as in equation-reader.js.
-        if (r) return function (env) { var v = base(env), w = Math.pow(Math.abs(v), r[0] / r[1]); return v < 0 && r[0] % 2 ? -w : w; };
-        return function (env) { return Math.pow(base(env), ex(env)); };
+        return { t: '^', a: base, b: ex, ratio: r };
       }
       return base;
     }
@@ -125,7 +125,7 @@
     function atom() {
       var k = peek();
       if (!k) throw new Error('the expression ends too soon');
-      if (k.t === 'num') { pos++; var v = k.v; return function () { return v; }; }
+      if (k.t === 'num') { pos++; return k; }
       if (k.t === '(') {
         pos++; var inner = expr();
         if (!peek() || peek().t !== ')') throw new Error('missing ")"');
@@ -134,14 +134,14 @@
       if (k.t === 'id') {
         pos++;
         var name = k.v, nx = peek();
-        if (vars.indexOf(name) >= 0) return function (env) { return env[name]; };
+        if (vars.indexOf(name) >= 0) return { t: 'var', name: name };
         var fn = Object.prototype.hasOwnProperty.call(FUNCS, name.toLowerCase()) ? FUNCS[name.toLowerCase()] : null;
         if (fn && nx && nx.t === '(') {
           pos++; var arg = expr();
           if (!peek() || peek().t !== ')') throw new Error('missing ")" after ' + name + '(');
-          pos++; return function (env) { return fn(arg(env)); };
+          pos++; return { t: 'fn', name: name.toLowerCase(), a: arg };
         }
-        if (Object.prototype.hasOwnProperty.call(CONSTS, name)) { var c = CONSTS[name]; return function () { return c; }; }
+        if (Object.prototype.hasOwnProperty.call(CONSTS, name)) return { t: 'num', v: CONSTS[name] };
         throw new Error('unknown name "' + name + '"');
       }
       throw new Error('unexpected "' + show(k) + '"');
@@ -149,6 +149,288 @@
     var f = expr();
     if (pos !== toks.length) throw new Error('unexpected "' + show(toks[pos]) + '"');
     return f;
+  }
+
+  function realPower(base, exponent, ratio) {
+    if (!ratio) return Math.pow(base, exponent);
+    const magnitude = Math.pow(Math.abs(base), exponent);
+    return base < 0 && ratio[0] % 2 ? -magnitude : magnitude;
+  }
+  function compile(src, vars) {
+    function build(k) {
+      if (k.t === 'num') return () => k.v;
+      if (k.t === 'var') return env => env[k.name];
+      const a = build(k.a);
+      if (k.t === 'neg') return env => -a(env);
+      if (k.t === 'fn') return env => FUNCS[k.name](a(env));
+      const b = build(k.b);
+      switch (k.t) {
+        case '+': return env => a(env) + b(env);
+        case '-': return env => a(env) - b(env);
+        case '*': return env => a(env) * b(env);
+        case '/': return env => a(env) / b(env);
+        case '^': return env => realPower(a(env), b(env), k.ratio);
+      }
+    }
+    return build(parseFormula(src, vars));
+  }
+
+  // Coefficient k is f^(k)(x)/k!. All operations are truncated at the requested
+  // order. With a parameter selected, a second series carries the exact partial
+  // derivative by that parameter, including all its mixed derivatives in x.
+  function taylor(n) {
+    const constant = v => [v, ...Array(n).fill(0)], one = constant(1);
+    const scale = (a, v) => a.map(z => z * v);
+    const add = (a, b, sign = 1) => a.map((v, i) => v + sign * b[i]);
+    function multiply(a, b) {
+      const out = constant(0);
+      for (let k = 0; k <= n; k++) for (let i = 0; i <= k; i++) out[k] += a[i] * b[k-i];
+      return out;
+    }
+    function divide(a, b) {
+      const out = constant(0);
+      for (let k = 0; k <= n; k++) {
+        let v = a[k];
+        for (let i = 1; i <= k; i++) v -= b[i] * out[k-i];
+        out[k] = v / b[0];
+      }
+      return out;
+    }
+    // If F'(u) is known, integrate F'(u(x))*u'(x) with known constant F(u0).
+    function integrate(a, derivative, first) {
+      const out = constant(first);
+      for (let k = 1; k <= n; k++) {
+        for (let i = 1; i <= k; i++) out[k] += i * a[i] * derivative[k-i];
+        out[k] /= k;
+      }
+      return out;
+    }
+    function exp(a) {
+      const out = constant(Math.exp(a[0]));
+      for (let k = 1; k <= n; k++) {
+        for (let i = 1; i <= k; i++) out[k] += i * a[i] * out[k-i];
+        out[k] /= k;
+      }
+      return out;
+    }
+    function fixedPower(a, p, ratio) {
+      if (Number.isInteger(p) && Math.abs(p) <= 1024) {
+        let m = Math.abs(p), out = one, base = a;
+        while (m) {
+          if (m % 2) out = multiply(out, base);
+          m = Math.floor(m / 2);
+          if (m) base = multiply(base, base);
+        }
+        return p < 0 ? divide(one, out) : out;
+      }
+      const out = constant(realPower(a[0], p, ratio));
+      for (let k = 1; k <= n; k++) {
+        for (let i = 1; i <= k; i++) out[k] += ((p + 1) * i - k) * a[i] * out[k-i];
+        out[k] /= k * a[0];
+      }
+      return out;
+    }
+    function sincos(a, hyperbolic) {
+      const s = constant((hyperbolic ? Math.sinh : Math.sin)(a[0]));
+      const c = constant((hyperbolic ? Math.cosh : Math.cos)(a[0]));
+      for (let k = 1; k <= n; k++) {
+        for (let i = 1; i <= k; i++) {
+          s[k] += i * a[i] * c[k-i]; c[k] += i * a[i] * s[k-i];
+        }
+        s[k] /= k; c[k] /= hyperbolic ? k : -k;
+      }
+      return [s, c];
+    }
+    function unary(name, a) {
+      if (name === 'exp') { const v = exp(a); return [v, v]; }
+      if (name === 'abs') {
+        const sign = a[0] === 0 ? NaN : Math.sign(a[0]);
+        return [scale(a, sign), constant(sign)];
+      }
+      if (name === 'sqrt' || name === 'cbrt') {
+        const p = name === 'sqrt' ? 0.5 : 1/3;
+        const v = fixedPower(a, p, name === 'cbrt' ? [1, 3] : null);
+        return [v, scale(divide(v, a), p)];
+      }
+      if (/^(sin|cos|tan|cot|sec|csc)h?$/.test(name)) {
+        const hyper = name.endsWith('h'), [s, c] = sincos(a, hyper);
+        switch (hyper ? name.slice(0, -1) : name) {
+          case 'sin': return [s, c];
+          case 'cos': return [c, hyper ? s : scale(s, -1)];
+          case 'tan': return [divide(s, c), divide(one, multiply(c, c))];
+          case 'cot': return [divide(c, s), scale(divide(one, multiply(s, s)), -1)];
+          case 'sec': return [divide(one, c), scale(divide(s, multiply(c, c)), hyper ? -1 : 1)];
+          case 'csc': return [divide(one, s), scale(divide(c, multiply(s, s)), -1)];
+        }
+      }
+      let slope;
+      switch (name) {
+        case 'ln': case 'log': slope = divide(one, a); break;
+        case 'log10': slope = scale(divide(one, a), 1 / Math.LN10); break;
+        case 'asin': case 'arcsin': case 'acos': case 'arccos':
+          slope = fixedPower(add(one, multiply(a, a), -1), -0.5);
+          if (name.endsWith('cos')) slope = scale(slope, -1);
+          break;
+        case 'atan': case 'arctan': slope = divide(one, add(one, multiply(a, a))); break;
+        case 'asinh': slope = fixedPower(add(one, multiply(a, a)), -0.5); break;
+        case 'acosh': slope = fixedPower(add(multiply(a, a), one, -1), -0.5); break;
+        case 'atanh': slope = divide(one, add(one, multiply(a, a), -1)); break;
+        default: throw new Error('unsupported Taylor function ' + name);
+      }
+      return [integrate(a, slope, FUNCS[name](a[0])), slope];
+    }
+    return function evaluate(k, env, parameter) {
+      if (k.t === 'num') return { v: constant(k.v) };
+      if (k.t === 'var') {
+        const v = constant(env[k.name]);
+        if (k.name === 'x') v[1] = 1;
+        return { v, c: k.name === parameter ? one : null };
+      }
+      const a = evaluate(k.a, env, parameter);
+      if (k.t === 'neg') return { v: scale(a.v, -1), c: a.c && scale(a.c, -1) };
+      if (k.t === 'fn') {
+        const [v, slope] = unary(k.name, a.v);
+        return { v, c: a.c && multiply(slope, a.c) };
+      }
+      const b = evaluate(k.b, env, parameter);
+      function sum(u, v, sign = 1) { return u && v ? add(u, v, sign) : u || (v && scale(v, sign)); }
+      if (k.t === '+' || k.t === '-') {
+        const sign = k.t === '+' ? 1 : -1;
+        return { v: add(a.v, b.v, sign), c: sum(a.c, b.c, sign) };
+      }
+      if (k.t === '*') return { v: multiply(a.v, b.v), c: sum(a.c && multiply(a.c, b.v), b.c && multiply(a.v, b.c)) };
+      if (k.t === '/') {
+        const v = divide(a.v, b.v), top = sum(a.c, b.c && multiply(v, b.c), -1);
+        return { v, c: top && divide(top, b.v) };
+      }
+      const fixed = b.v.slice(1).every(v => v === 0);
+      const v = fixed ? fixedPower(a.v, b.v[0], k.ratio) : exp(multiply(b.v, unary('ln', a.v)[0]));
+      let da;
+      if (a.c) {
+        const p = b.v[0];
+        const slope = fixed && p === 0 ? constant(0) : fixed && Number.isInteger(p) ? scale(fixedPower(a.v, p - 1), p) : divide(multiply(b.v, v), a.v);
+        da = multiply(a.c, slope);
+      }
+      return { v, c: sum(da, b.c && multiply(multiply(b.c, v), unary('ln', a.v)[0])) };
+    };
+  }
+
+  // Nonzero Wronskian, by pivoted elimination. Scaling each column first
+  // makes the rank independent of the units of each integration constant.
+  function independent(columns) {
+    const n = columns.length;
+    if (columns.some(c => !c || !c.slice(0,n).every(finite))) return false;
+    const scales = columns.map(c => Math.max(...c.slice(0,n).map(Math.abs)));
+    if (scales.includes(0)) return false;
+    const m = Array.from({ length: n }, (_, i) => columns.map((c, j) => c[i] / scales[j]));
+    for (let k = 0; k < n; k++) {
+      let p = k;
+      for (let i = k+1; i < n; i++) if (Math.abs(m[i][k]) > Math.abs(m[p][k])) p = i;
+      if (Math.abs(m[p][k]) <= 1e-10) return false;
+      [m[k], m[p]] = [m[p], m[k]];
+      for (let i = k+1; i < n; i++) {
+        const factor = m[i][k] / m[k][k];
+        for (let j = k+1; j < n; j++) m[i][j] -= factor * m[k][j];
+      }
+    }
+    return true;
+  }
+
+  function verifyHigher(ode, solution, view) {
+    const n = ode.order, evaluate = taylor(n), params = Object.keys(ode.constants);
+    const names = Array.from({ length: n }, (_, i) => 'C' + (i+1));
+    const out = { order: n, status: 'unverified', points: [], singular: [], problems: [], formulas: { C: null, y: null },
+      samples: 0, choices: 0, wronskianAt: null, conditionsChecked: 0, why: '' };
+    function stop(why, x, mismatch = false) {
+      out.status = mismatch ? 'mismatch' : 'unverified';
+      out.why = why + (x === undefined ? '.' : ' at x = ' + x + '.');
+      if (x !== undefined) out.x = x;
+      return out;
+    }
+    if (!solution || solution.has_closed_form === false || !solution.general_solution?.y_of_x_and_C) {
+      return stop('There is no explicit closed-form general solution to differentiate');
+    }
+    try {
+      const formula = solution.general_solution.y_of_x_and_C;
+      const general = parseFormula(formula, ['x', ...names, ...params]);
+      out.formulas.y = formula;
+      const special = [];
+      if (solution.particular_solution?.y_of_x) {
+        special.push({ name: 'The particular solution', tree: parseFormula(solution.particular_solution.y_of_x, ['x', ...params]) });
+      } else if (ode.conditions.length || solution.particular_solution) return stop('The particular solution needs an explicit formula');
+      for (const branch of solution.singular_solutions || []) {
+        if (!branch?.y_of_x) return stop('A singular solution has no explicit formula to differentiate');
+        special.push({ name: 'A singular solution', tree: parseFormula(branch.y_of_x, ['x', ...params]) });
+      }
+      const vectors = Array.from({ length: 4 }, (_, i) => Object.fromEntries(names.map((name, j) =>
+        [name, Math.sin((i+1.25)*(j+1.7)) + (i-1.5)*0.23])));
+      const factorial = [1];
+      for (let i = 1; i <= n; i++) factorial.push(i * factorial[i-1]);
+      function derivatives(tree, env) { return evaluate(tree, env).v.map((v, i) => v * factorial[i]); }
+      function checkValues(x, values, what) {
+        if (!values.every(finite)) return false;
+        const { residual, scale } = ode.residualTerms(x, values);
+        if (!finite(residual) || !finite(scale)) return false;
+        if (residual !== 0 && Math.abs(residual) >= 1e-8 * scale) {
+          stop(what + ' leaves residual ' + Number(residual.toPrecision(6)), x, true);
+          return false;
+        }
+        return true;
+      }
+      const candidates = new Set();
+      const lo = view && finite(view.xmin) ? view.xmin : -5, hi = view && finite(view.xmax) ? view.xmax : 5;
+      for (let i = 0; i < 64; i++) {
+        const x = (i + 0.63) * 0.173;
+        candidates.add(x); candidates.add(-x); candidates.add(lo + (hi-lo)*(i+0.41)/64);
+        for (const c of ode.conditions) { candidates.add(c.x + x); candidates.add(c.x - x); }
+      }
+      let constrainsHighest = false;
+      for (const x of candidates) {
+        let defined = true;
+        for (const vector of vectors) {
+          const env = { ...ode.constants, ...vector, x };
+          const jet = derivatives(general, env);
+          const valid = checkValues(x, jet, 'The general solution');
+          if (out.status === 'mismatch') return out;
+          defined = defined && valid;
+          if (valid && out.wronskianAt === null && independent(names.map(c => evaluate(general, env, c).c))) out.wronskianAt = x;
+          if (valid && !constrainsHighest) {
+            // Try other values for the highest derivative itself. When a parameter
+            // annuls the equation, even a full-rank arbitrary family would pass.
+            for (const delta of [1.25, -0.75]) {
+              const other = jet.slice();
+              other[n] += delta * (1 + Math.abs(jet[n]));
+              const r = ode.residualTerms(x, other);
+              if (finite(r.residual) && finite(r.scale) && Math.abs(r.residual) > 1e-8 * r.scale) { constrainsHighest = true; break; }
+            }
+          }
+        }
+        for (const s of special) {
+          const valid = checkValues(x, derivatives(s.tree, { ...ode.constants, x }), s.name);
+          if (out.status === 'mismatch') return out;
+          defined = defined && valid;
+        }
+        if (defined) out.samples++;
+        if (out.samples >= 12 && out.wronskianAt !== null && constrainsHighest) break;
+      }
+      out.choices = vectors.length;
+      if (out.samples < 12) return stop('The formulas are defined at too few shared test points');
+      if (out.wronskianAt === null) return stop('The Wronskian did not establish independence of all ' + n + ' constants');
+      if (!constrainsHighest) return stop('The equation did not constrain the highest derivative on the tested family');
+      for (const c of ode.conditions) {
+        const values = derivatives(special[0].tree, { ...ode.constants, x: c.x }), actual = values[c.d];
+        if (!finite(actual)) return stop('The particular solution is undefined at a typed condition', c.x);
+        if (Math.abs(actual-c.value) > 1e-8*Math.max(1, Math.abs(actual), Math.abs(c.value))) {
+          return stop('The particular solution fails the condition on derivative ' + c.d, c.x, true);
+        }
+        // At a regular endpoint, a contradictory ODE value also counts.
+        checkValues(c.x, values, 'The particular solution');
+        if (out.status === 'mismatch') return out;
+        out.conditionsChecked++;
+      }
+      out.status = 'verified';
+      return out;
+    } catch (e) { return stop('The formula could not be checked: ' + e.message); }
   }
 
   /* ---------- Runge-Kutta 4, stopping before trouble ---------- */
@@ -366,6 +648,7 @@
      solution: { general_solution: { C_of_x_and_y, y_of_x_and_C }, singular_solutions: [{ y_of_x }] }
      points:   [[x0, y0], ...]     view: { xmin, xmax } for the singular solutions            */
   function verify(ode, solution, points, view) {
+    if (ode && ode.order > 1) return verifyHigher(ode, solution, view);
     var out = { status: 'unverified', points: [], singular: [], problems: [], formulas: { C: null, y: null } };
     var gs = (solution && solution.general_solution) || {};
     var phi = null, g = null, constants = (ode && ode.constants) || {}, letters = Object.keys(constants);

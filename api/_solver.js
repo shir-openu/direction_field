@@ -18,8 +18,8 @@
 // then asks for it by id every few seconds. No call here ever waits on the model.
 
 import OpenAI from 'openai';
-import { INSTRUCTIONS, SOLUTION_SCHEMA } from './_instructions.js';
-import { questionFor, lettersOf } from './_question.js';
+import { solutionSpec } from './_instructions.js';
+import { questionFor, lettersOf, orderOf } from './_question.js';
 
 export const MODEL = process.env.SOLUTION_MODEL || 'gpt-6.2-astra';
 export const EFFORT = process.env.SOLUTION_EFFORT || 'max';
@@ -43,6 +43,8 @@ function openai() {
 }
 
 function request(effort, equation, points, day) {
+  const question = questionFor(equation, points);
+  const { instructions, schema } = solutionSpec(question.order);
   return {
     model: MODEL,
     reasoning: { effort },
@@ -54,14 +56,14 @@ function request(effort, equation, points, day) {
     // The instructions go first as a developer message, not in `instructions`: on GPT-6.2
     // models top-level instructions are billed at the uncached rate even on a cache hit.
     input: [
-      { role: 'developer', content: INSTRUCTIONS },
-      { role: 'user', content: JSON.stringify(questionFor(equation, points)) },
+      { role: 'developer', content: instructions },
+      { role: 'user', content: JSON.stringify(question) },
     ],
-    text: { format: { type: 'json_schema', name: 'ode_solution', schema: SOLUTION_SCHEMA, strict: true } },
+    text: { format: { type: 'json_schema', name: 'ode_solution', schema, strict: true } },
     // Read back in readSolution(): which effort really ran, and that the response is ours.
     // The question is kept with it, so that a second opinion can be asked for later. One
     // value may hold 512 characters: an equation has at most 300.
-    metadata: { app: APP, effort, day, equation, points: JSON.stringify(points || []) },
+    metadata: { app: APP, effort, day, equation, points: JSON.stringify(question.points || []) },
   };
 }
 
@@ -106,7 +108,14 @@ export function tidy(solution, equation) {
   const gs = solution.general_solution || {};
   solution.equation_as_program = typeof solution.equation_as_program === 'string' ? solution.equation_as_program.trim().slice(0, 400) : '';
   const letters = lettersOf(equation, solution);
-  solution.general_solution = {
+  const order = orderOf(equation || solution.equation_as_program);
+  if (order > 1) {
+    letters.push('sech', 'csch');
+    const names = Array.from({ length: order }, (_, i) => 'C' + (i + 1));
+    solution.general_solution = { y_of_x_and_C: formulaOrNull(gs.y_of_x_and_C, letters.concat(names)) };
+    const p = solution.particular_solution;
+    solution.particular_solution = p ? { latex: String(p.latex || ''), y_of_x: formulaOrNull(p.y_of_x, letters) } : null;
+  } else solution.general_solution = {
     C_of_x_and_y: formulaOrNull(gs.C_of_x_and_y, letters),
     y_of_x_and_C: formulaOrNull(gs.y_of_x_and_C, letters),
   };

@@ -9,10 +9,16 @@ import { readEquation } from './_check.js';
 export function questionFor(equation, points) {
   const question = { equation };
   const r = readEquation(equation);
+  if (!r.ok && r.order > 1) return { equation, order: r.order };
   if (r.ok) {
     question.read_as = r.plain;
     if (Object.keys(r.renamed).length) question.letters = r.renamed;
     if (Object.keys(r.constants).length) question.constants = r.constants;
+    if (r.order > 1) {
+      question.order = r.order;
+      if (r.conditions.length) question.conditions = r.conditions;
+      return question;
+    }
     if (r.initial.length) question.initial_conditions = r.initial;
   }
   if (points && points.length) question.points = points;
@@ -24,4 +30,8 @@ export function lettersOf(equation, solution) {
   let r = readEquation(equation);
   if (!r.ok) r = readEquation(solution && solution.equation_as_program);
   return r.ok ? Object.keys(r.constants) : [];
+}
+
+export function orderOf(equation) {
+  return readEquation(equation).order || 1;
 }
