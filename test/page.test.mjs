@@ -132,8 +132,8 @@ cases.push(async () => {
   const waiting = await read(page);
   const sand = () => page.evaluate(() => ['.upper', '.lower'].map((c) => new DOMMatrix(getComputedStyle(document.querySelector('.sol-glass ' + c)).transform).m42));
   const sand1 = await sand();
-  await sleep(700);
-  const sand2 = await sand();
+  let sand2 = sand1;
+  for (let i = 0; i < 20 && !(sand2[0] !== sand1[0] && sand2[1] !== sand1[1]); i++) { await sleep(300); sand2 = await sand(); }      // a busy computer draws the first grains late
   await page.screenshot({ path: path.join(SHOTS, 'linear_1_waiting.png') });
   await page.waitForSelector('#solutionBox .sol-verdict', { timeout: 40000 });
   await sleep(300);
@@ -901,13 +901,36 @@ cases.push(async () => {
   let disconnected = true;
   const older = { id:'resp_still_here', equation:"y' = 0.5*x*y", first:'resp_still_here', started:Date.now()-3600000, lastAnswer:Date.now()-1200000+5000 };
   const { page,calls } = await openPage({...trial,kept:{'df.fullSolution.job':older},pollsBeforeDone:0,answer:m=>m==='GET' && disconnected ? {abort:true}:null});
-  await page.waitForFunction(() => JSON.parse(localStorage.getItem('df.fullSolution.job'))?.paused,{timeout:14000});
+  await waitForOffline(page);
+  await sleep(6000);
+  expect('30 time with the page closed is no silence of the service',[(await savedJob(page)).paused,(await read(page)).text.includes(offlineWait)],v=>v.join()==='false,true');
+  await page.evaluate(() => { const now = Date.now.bind(Date); Date.now = () => now() + 1200000; });      // twenty minutes later, awake all the time
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('df.fullSolution.job'))?.paused,{timeout:25000});
   expect('30 twenty minutes of silence leave a resumable id',[(await savedJob(page)).id,calls.post], v=>v.join()==='resp_still_here,0');
   disconnected=false;
   await page.evaluate(()=>document.querySelector('#fullSolutionBtn').click());
   await page.waitForSelector('.sol-verdict',{timeout:5000});
   expect('30 the gold button uses the saved GET even after an hour', [calls.post,await savedJob(page)], v=>v[0]===0 && v[1]===null);
   await page.close();
+});
+
+cases.push(async () => {
+  let disconnected = true;
+  const { page,calls } = await openPage({...trial,pollsBeforeDone:0,answer:m=>m==='GET' && disconnected ? {abort:true}:null});
+  await waitForOffline(page);
+  await page.evaluate(() => { const now = Date.now.bind(Date); Date.now = () => now() + 3 * 3600000; document.dispatchEvent(new Event('visibilitychange')); });
+  await sleep(2500);
+  expect('30b a phone that slept for three hours goes on waiting',[(await savedJob(page)).paused,(await read(page)).text.includes(offlineWait)],v=>v.join()==='false,true');
+  disconnected = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await page.waitForSelector('.sol-verdict',{timeout:5000});
+  expect('30b and then finds its solution without a second start',calls.post,1);
+  await page.close();
+  const old = { id:'resp_of_yesterday', equation:"y' = 0.5*x*y", first:'resp_of_yesterday', started:Date.now()-25*3600000, lastAnswer:Date.now()-25*3600000, paused:true };
+  const next = await openPage({fixture:trial.fixture,kept:{'df.fullSolution.job':old}});
+  await sleep(1500);
+  expect('30b a job of yesterday is forgotten without a word',[await savedJob(next.page),await next.page.evaluate(()=>!!document.querySelector('#solutionBox') && document.querySelector('#solutionBox').offsetParent!==null && document.querySelector('#solutionBox').innerText.includes('stopped answering'))],v=>v[0]===null && v[1]===false);
+  await next.page.close();
 });
 
 cases.push(async () => {
