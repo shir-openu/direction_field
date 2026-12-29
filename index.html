@@ -1754,7 +1754,7 @@
       if (access === 'free' && inAppList) { showExercises(); tellApp('list'); }
       else if (access === 'free') fullSolutionBtn.click();
       else if (access) notInApp();
-      else showMessage('There is no connection to the solution service. Check your internet connection, go back and try again.', true);
+      else showMessage(inAppList ? 'There is no connection to the solution service. Check your internet connection, go back and try again.' : OFFLINE_START, true);
     }
     function notInApp() { showMessage('The free test period is over, so the full solution is not available in the app for now. The drawing and the solved exercises stay open.', false); tellApp('failed'); }
 
@@ -2366,8 +2366,8 @@
       // The app opens this page for one equation. What was on its way for another one is not
       // waited for: whoever asks for that one again finds it at the API.
       const other = inApp && job && job.equation !== String(new URLSearchParams(location.search).get('eq') || '').trim();
-      if (job && !other && typeof job.id === 'string' && typeof job.equation === 'string' && Number.isFinite(job.started)) {
-        if (!job.paused) wait(job, compileOde(job.equation), 1000);
+      if (job && typeof job.id === 'string' && typeof job.equation === 'string' && Number.isFinite(job.started)) {
+        if (!other && !job.paused) wait(job, compileOde(job.equation), 1000);
       }
       else store(STORE_JOB, null);
     })();

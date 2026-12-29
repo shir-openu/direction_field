@@ -514,7 +514,7 @@ cases.push(async () => {
   expect('15 the trial ends at that very moment: the same', [(await read(page)).text, calls.log.map((c) => c[0]).join()], (v) => !/\$|gumroad|pay/i.test(v[0]) && v[1] === 'full-solution');
   await page.close();
   ({ page, calls } = await openPage({ fixture: 'fixture_linear_tan.json', app: true, query: APP_QUERY, viewport: phone, offer: null }));
-  await page.waitForFunction(() => /no connection/.test(document.getElementById('solutionBox').innerText), { timeout: 10000 });
+  await page.waitForFunction(() => document.getElementById('solutionBox').innerText.includes('No connection. Check the network and press the button again.'), { timeout: 10000 });
   expect('15 without a connection: said in words, nothing is asked, and the app knows', [calls.post, await page.evaluate(() => window.news)], (v) => v[0] === 0 && v[1].join() === 'failed');
   await page.close();
   ({ page, calls } = await openPage({ fixture: 'fixture_linear_tan.json' }));
@@ -886,6 +886,10 @@ cases.push(async () => {
   await waitForOffline(first.page);
   const context = first.page.browserContext(), id = (await savedJob(first.page)).id;
   await first.page.close();
+  const other = await openPage({...trial, context, query:'?app=1&eq=y%27%3D3x#DF-Test', offer:null});
+  await other.page.waitForFunction(text=>document.querySelector('#solutionBox').innerText.includes(text),{},offlineStart);
+  expect('29 opening another equation offline preserves the original job',(await savedJob(other.page)).id,id);
+  await other.page.close();
   let disconnected = true;
   const reopened = await openPage({...trial, context, offer:null, pollsBeforeDone:0, answer: m => m === 'GET' && disconnected ? {abort:true} : null});
   await waitForOffline(reopened.page);
