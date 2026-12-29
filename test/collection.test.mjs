@@ -42,6 +42,7 @@ await put('03',{...a,status:'failed'});
 await put('04',{...result(candidates[2].eq,'C1+C2*x'),verified:true});
 await put('05',{...a,equation:a.equation+',y(0)=0'});
 await put('06',{...a,by:'collection'});
+await put('06b',{...a,effort:'held',check:{status:'unverified'}});
 assert.deepEqual(await buildCollection(input,results,out),{original:87,added:2,skipped:46});
 const plain=await readFile(join(out,stem)), compressed=await readFile(join(out,stem+'.gz'));
 assert.deepEqual(gunzipSync(compressed),plain);
@@ -56,6 +57,7 @@ assert.deepEqual(rows.slice(87).map(r=>[r.id,r.equation,r.by,r.model,r.effort,r.
 assert.deepEqual(meta.items.slice(87).map(r=>[r.id,r.eq,r.order,r.kinds]),[['h001',a.equation,2,candidates[0].kinds],['h002',b.equation,2,candidates[1].kinds]]);
 console.log('ok   private and public rows byte-preserved, verified additions in curriculum order, gzip round trip');
 const cli=fileURLToPath(new URL('../tools/build-collection.mjs',import.meta.url));
+await writeFile(join(root,'exercises.json'),pub);
 assert.match(execFileSync(process.execPath,[cli,input,results,out],{encoding:'utf8',windowsHide:true}),/Verified additions: 2/);
 assert.deepEqual(await readFile(join(out,stem+'.gz')),compressed);
 await put('07',{...a,effort:'different'});
