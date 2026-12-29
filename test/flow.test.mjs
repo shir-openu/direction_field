@@ -5,6 +5,7 @@
 // The stand-ins answer in the shapes that the real services gave on 2026-12-28 (one real
 // solution by gpt-6.2-astra, one real second opinion and one real solution by
 // claude-opus-5-5, through this very code).
+import './store-fixture.mjs';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -122,7 +123,7 @@ const ledgerDay = async () => { const { readDay, today, sums } = await import('.
 
 // A child is started WITH settings of its own; only the first process clears what this computer has.
 process.env.SOLUTIONS_KEPT = 'off';     // every question goes to a model here; what is kept: access.test.mjs
-if (!ROLE) for (const k of ['SOLUTION_MODEL', 'SOLUTION_EFFORT', 'SOLUTION_MAX_OUTPUT_TOKENS', 'SOLUTION_ACCESS', 'VERCEL_ENV', 'CLAUDE_MODEL', 'CLAUDE_EFFORT', 'CLAUDE_MAX_USD', 'BLOB_READ_WRITE_TOKEN', 'BLOB_STORE_ID', 'SPENDING_KEY']) delete process.env[k];
+if (!ROLE) for (const k of ['SOLUTION_MODEL', 'SOLUTION_EFFORT', 'SOLUTION_MAX_OUTPUT_TOKENS', 'SOLUTION_ACCESS', 'VERCEL_ENV', 'CLAUDE_MODEL', 'CLAUDE_EFFORT', 'CLAUDE_MAX_USD', 'SPENDING_KEY']) delete process.env[k];
 process.env.SOLUTION_ACCESS = 'free';    // who pays: access.test.mjs
 const server = await start();
 const at = 'http://127.0.0.1:' + server.address().port;

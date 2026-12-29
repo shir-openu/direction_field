@@ -6,8 +6,9 @@
     "node": "22.x"
   },
   "scripts": {
-    "test": "node test/equation-reader.test.mjs && node test/solution-check.test.mjs && node test/ledger.test.mjs && node test/api.test.mjs && node test/flow.test.mjs && node test/access.test.mjs && node test/join.test.mjs",
-    "test:page": "node test/make-fixtures.mjs && node test/page.test.mjs && node test/join-page.test.mjs"
+    "test": "node test/equation-reader.test.mjs && node test/solution-check.test.mjs && node test/ledger.test.mjs && node test/api.test.mjs && node test/flow.test.mjs && node test/access.test.mjs && node test/join.test.mjs && node test/store.test.mjs",
+    "test:page": "node test/make-fixtures.mjs && node test/page.test.mjs && node test/join-page.test.mjs",
+    "test:stores": "node test/store-matrix.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
