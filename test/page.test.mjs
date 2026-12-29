@@ -805,9 +805,10 @@ cases.push(async () => {
     steps:[{text:'Compare equal powers.',math:'(k+2)(k+1)a_{k+2}=-a_{k-1}'}],
     final_answer:{latex:'y=C_1(1-x^3/6+x^6/180)+C_2(x-x^4/12)+O(x^7)',remark:'The two Airy series converge for every real x.'}}};
   for (const [label,viewport] of [['wide',{width:1360,height:920}],['phone',phone]]) {
-    const {page}=await openPage({viewport,query:'?'+new URLSearchParams({eq:'(D^2+a^2)y=cos(b*x)'})});
+    const {page}=await paidPage({viewport,query:'?'+new URLSearchParams({eq:'(D^2+a^2)y=cos(b*x)'})});
     await page.waitForSelector('#eqRendered .katex');
     expect('26 '+label+' private constants stay out of the reading note',await page.$eval('#parsed',e=>e.textContent),s=>!/\b[ab] = [0-9]/.test(s));
+    expect('26 '+label+' ordinary web view shows the public price',await page.$eval('#fullSolutionLabel',e=>e.textContent),'Get the full solution - $4');
     await page.screenshot({path:path.join(SHOTS,'order_05_'+label+'_before.png')});
     await page.close();
   }
