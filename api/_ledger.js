@@ -104,7 +104,11 @@ export function sums(data) {
   return { solutions: jobs.length, asked_claude: asked, astra_usd: round(astra), claude_usd: round(claude), total_usd: round(astra + claude), not_final_usd: round(open),
     // What has really been used, without what is only set aside for work that is still going on;
     // and how many of the solutions somebody has paid for.
-    astra_used_usd: round(astra - (open - openClaude)), claude_used_usd: round(claude - openClaude), paid: jobs.filter((j) => j.who === PAID).length };
+    astra_used_usd: round(astra - (open - openClaude)), claude_used_usd: round(claude - openClaude), paid: jobs.filter((j) => j.who === PAID).length,
+    // Who used the app: from how many addresses new solutions were asked for (many phones can stand behind one address of
+    // a mobile network), and how many of them were finished, checked and given. What was kept already is not counted.
+    app_addresses: new Set(jobs.map((j) => j.who).filter((w) => w && w !== PAID)).size,
+    solutions_given: jobs.filter((j) => !j.failed && !j.refused && (j.astra || j.claude) && (!j.astra || j.astra.done) && (!j.claude || j.claude.done)).length };
 }
 
 // The mark of a solution that was paid for. The daily numbers are there to share out what is

@@ -280,6 +280,12 @@ for (let i = 0; i < 40; i++) { last = await ask({ equation: "y' = " + (100 + i) 
 expect('the free solutions of the day are given out at some point', [last.status, /given out/.test(last.body.error)], [429, true]);
 const { sums, readDay, today } = await import('../api/_ledger.js');
 expect('   here the ceiling in dollars has been reached ($25)', sums(await readDay(today())).total_usd > 23.3, true);
+{ // who used it: two addresses; given are the finished ones that were neither refused nor failed
+  const done = { usd: 0.05, done: 1 }, open = { usd: 0.3, done: 0 }, id = { id: 'c', usd: 1, done: 1 };
+  const s = sums({ jobs: { a: { who: 'm1', astra: done }, b: { who: 'm1', astra: done, refused: 1 }, c: { who: 'm2', astra: open }, d: { who: 'm2', astra: done, claude: id },
+    e: { who: 'm2', astra: done, claude: { ...id, done: 0 } }, f: { who: 'paid', astra: done }, g: { who: '', astra: { usd: 0, done: 0 } }, h: { who: 'm1', astra: done, failed: 1 } } });
+  expect('   addresses that used the app, solutions given, paid', [s.app_addresses, s.solutions_given, s.paid], [2, 3, 1]);
+}
 r = await ask({ equation: "y' = 77y", licenceKey: 'GOOD-4' });
 expect('a buyer is then told that the key stays good', [r.status, /works tomorrow/.test(r.body.error)], [503, true]);
 expect('   and nobody can buy', [(r = await call(checkout, { body: { equation: "y' = 11y" } })).status, /nothing can be bought now/.test(r.body.error)], [503, true]);
