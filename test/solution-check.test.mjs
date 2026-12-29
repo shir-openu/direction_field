@@ -3,7 +3,8 @@
 // passes everything is worse than none. Every case below names what it must say.
 import '../solution-check.js';
 import '../equation-reader.js';
-import { cases, family } from './higher-cases.mjs';
+import { cases, family, zeroEndpoints, resonantEndpoints } from './higher-cases.mjs';
+import {ordinaryAiry,legendre,frobenius,besselHalf,seriesAnswer} from './series-cases.mjs';
 
 const { compile, verify } = globalThis.DFCheck;
 let failed = 0;
@@ -172,6 +173,66 @@ v = verify(explicit((x, y) => y), sol(null, null), three, view);
 expect('no closed form -> unverified', v.status, 'unverified');
 
 const higher = (text, f, p) => verify(DFRead.read(text), family(f, p), three, view);
+for (const example of [ordinaryAiry,legendre,frobenius,besselHalf]) {
+  const ode=DFRead.read(example.equation), test=s=>verify(ode,s,[],view);
+  const good=test(seriesAnswer(example));
+  expect('correct series '+example.equation+' '+good.why,good.status,'verified');
+  expect('sample each defined side '+example.equation,good.samples,example.roots ? 3 : 6);
+  for (let basis=0;basis<2;basis++) for (let power=0;power<=example.degree;power++) {
+    const bad=test(seriesAnswer(example,{basis,power}));
+    expect('altered series coefficient '+example.equation+' C'+(basis+1)+' power '+power,bad.status,'mismatch');
+  }
+}
+const translated={...ordinaryAiry,about:2,equation:"y''+(x-2)*y=0"};
+expect('series at a nonzero ordinary point',verify(DFRead.read(translated.equation),seriesAnswer(translated),[],view).status,'verified');
+const airyIVP=seriesAnswer(ordinaryAiry);
+airyIVP.particular_solution={how_many:'one',y_of_x:'1-x^3/6+x^6/180',latex:''};
+expect('ordinary series certifies initial derivatives at its centre',verify(DFRead.read("y''+x*y=0,y(0)=1,y'(0)=0"),airyIVP,[],view).status,'verified');
+expect('a local truncated series cannot set a remote boundary value',verify(DFRead.read("y''+x*y=0,y(1)=1"),airyIVP,[],view).status,'unverified');
+function givenSeries(eq,f,N=6) {
+  const s=family(f);s.general_solution.series={about:0,through_power:N};s.has_closed_form=false;
+  return verify(DFRead.read(eq),s,[],view);
+}
+expect('two exact polynomial solutions have a rounding-zero remainder',givenSeries("y''=0",'C1+C2*x').status,'verified');
+expect('logarithmic Frobenius pair at a repeated root',givenSeries("x^2*y''+x*y'=0",'C1+C2*ln(abs(x))').status,'verified');
+expect('a lone named function is not a power series',givenSeries("y''+x*y=0",'C1*cos(x)+C2*sin(x)').status,'unverified');
+expect('independence is required for a series',givenSeries("y''=0",'C1+C2').status,'unverified');
+expect('do not pass a short series under a high truncation claim',givenSeries("y''+x*y=0",'C1*(1-x^3/6)+C2*(x-x^4/12)').status,'mismatch');
+expect('minimum supplied series degree',givenSeries("y''=0",'C1+C2*x',5).status,'unverified');
+const nonlinear='C1*(1+C2*x+(C2*x)^2+(C2*x)^3+(C2*x)^4+(C2*x)^5+(C2*x)^6)';
+expect('ordinary nonlinear residual by Taylor composition',givenSeries("y*y''-2*(y')^2=0",nonlinear).status,'verified');
+const harmonic = 'C1*cos(x)+C2*sin(x)';
+function countBoundary(eq, general, how_many, y_of_x) {
+  return verify(DFRead.read(eq), {...family(general), particular_solution:{how_many,y_of_x,latex:''}}, [],view);
+}
+for (const [eq,general,count,p,rank,augmented] of [
+  ["y''+y=0,y(0)=0,y(pi)=0",harmonic,'infinitely many','C2*sin(x)',1,1],
+  ["y''+y=0,y(0)=0,y(pi)=1",harmonic,'none',null,1,2],
+  ["y''+y=0,y(0)=0,y'(0)=1",harmonic,'one','sin(x)',2,2],
+  ["y'''=0,y'(1)=2",'C1+C2*x+C3*x^2','infinitely many','C1+2*x+C3*(x-1)^2',1,1],
+  ["y'''=0,y(0)=0,y(0)=1",'C1+C2*x+C3*x^2','none',null,1,2],
+  ["y''=-2,y(0)=0,y(2)=0",'C1+C2*x-x^2','one','2*x-x^2',2,2],
+  ["y''+y=0,y(0)=0,y(pi)=0",'1e-12*C1*cos(x)+1e-14*C2*sin(x)','infinitely many','C1*sin(x)',1,1],
+  ["y''+y=0,y(0)=0,y(pi)=0",'C1*cos(x)+C2*sin(x)+sin(x)','infinitely many','C2*sin(x)',1,1],
+]) {
+  const v=countBoundary(eq,general,count,p);
+  expect('boundary ranks for '+eq+' '+general,[v.status,v.howMany,v.conditionRank,v.augmentedRank].join('/'),['verified',count,rank,augmented].join('/'));
+}
+const resonant="y''+y=0,y(0)=0,y(pi)=0";
+for (const [count,p] of [['one','0'],['infinitely many','0'],['none',null]]) {
+  expect('reject unsupported count or lost free parameter '+count,countBoundary(resonant,harmonic,count,p).status,'mismatch');
+}
+expect('a nonlinear parameterization cannot certify multiplicity',
+  countBoundary(resonant,'C1*cos(x)+C2^3*sin(x)','infinitely many','C2*sin(x)').status,'unverified');
+expect('nonlinear ODE branches cannot provide a linear uniqueness proof',
+  countBoundary("(y'')^2=4,y(0)=0,y'(0)=0",'C1+C2*x+x^2','one','x^2').status,'unverified');
+expect('a claimed none still requires a literal null formula',countBoundary(resonant,harmonic,'none','0').status,'unverified');
+expect('nearly dependent data can leave rank numerically undecided',
+  countBoundary("y''=0,y(0)=0,y(0.000000000001)=0",'C1+C2*x','one','0').status,'unverified');
+expect('a tiny nonzero interval cannot be certified as duplicate data',
+  countBoundary("y''=0,y(0)=0,y(0.0000000000000001)=0",'C1+C2*x','infinitely many','C2*x').status,'unverified');
+expect('an endpoint close to pi is not snapped to a resonance',
+  countBoundary("y''+y=0,y(0)=0,y(3.141592653589794)=0",harmonic,'infinitely many','C2*sin(x)').status,'unverified');
 for (const [eq, right, wrong, p] of cases) {
   const good = higher(eq, right, p), bad = higher(eq, wrong, p);
   expect(eq + ' complete family', [good.status, good.samples, good.choices, good.wronskianAt !== null].join('/'), 'verified/12/4/true');
@@ -182,6 +243,13 @@ for (const f of ['0', 'C1*cos(x)', '(C1+C2)*cos(x)', 'exp(C1*C2)*sin(x)']) {
 }
 expect('condition can fail even when ODE holds', higher(cases[13][0], cases[13][1], '2*sin(2*x)').x, Math.PI/4);
 expect('the derivative condition is checked', higher(cases[12][0], cases[12][1], cases[12][3] + '+sin(x)').status, 'mismatch');
+for (const [eq, general, , conditioned] of [zeroEndpoints, resonantEndpoints]) {
+  expect(eq + ' checks both endpoints', higher(eq, general, conditioned).conditionsChecked, 2);
+}
+const missedEndpoint = higher(zeroEndpoints[0], zeroEndpoints[1], '-x^2');
+expect('a valid ODE solution can miss the endpoint at pi', missedEndpoint.status === 'mismatch' && missedEndpoint.x === Math.PI, true);
+expect('the free boundary constant must respect the first endpoint', higher(resonantEndpoints[0], resonantEndpoints[1], 'C2*cos(x)').x, 0);
+expect('a family cannot meet inconsistent endpoint data', higher(resonantEndpoints[0].replace('y(pi)=0','y(pi)=1'), resonantEndpoints[1], resonantEndpoints[3]).x, Math.PI);
 expect('particular must also solve the ODE', higher(cases[13][0], cases[13][1], '4*x/pi+x*(x-pi/4)').status, 'mismatch');
 expect('typed conditions need a particular', higher(cases[13][0], cases[13][1]).status, 'unverified');
 expect('unevaluated integral', higher(cases[0][0], 'integral(x)').status, 'unverified');
@@ -191,6 +259,30 @@ expect('parameters keep their assigned values', higher(cases[5][0] + ', a=2.3', 
 expect('small coefficients do not conceal the wrong family', higher("1e-15*y''+1e-15*y=0", 'C1+C2*x').status, 'mismatch');
 expect('an identically zero leading term cannot verify an arbitrary family', higher("a*y''=0,a=0", 'C1*cos(x)+C2*sin(x)').status, 'unverified');
 expect('a failure beyond the first sample is reported', higher("y''=0", 'C1+C2*x+(x-0.5+abs(x-0.5))^3').x > 0.5, true);
+// Exercises whose solution cannot be counted by ranks: a nonlinear equation, or a family written with a phase.
+// One explicit solution is still checked by substitution and against every condition.
+const conditionedBy = (eq, general, y_of_x, how_many, series = null) => verify(DFRead.read(eq), { has_closed_form: true, singular_solutions: [],
+  general_solution: { y_of_x_and_C: general, series }, particular_solution: how_many ? { latex: '', y_of_x, how_many } : null }, three, view).status;
+const growth = "y*y''=(y')^2,y(0)=1,y'(0)=2";
+expect('nonlinear initial data', conditionedBy(growth, 'C1*exp(C2*x)', 'exp(2*x)', 'one'), 'verified');
+expect('nonlinear initial data, wrong slope', conditionedBy(growth, 'C1*exp(C2*x)', 'exp(3*x)', 'one'), 'mismatch');
+expect('nonlinear initial data, not a solution', conditionedBy(growth, 'C1*exp(C2*x)', '1+2*x', 'one'), 'mismatch');
+expect('nonlinear, a claim of many solutions is not certified', conditionedBy(growth, 'C1*exp(C2*x)', 'exp(2*x)', 'infinitely many'), 'unverified');
+expect('nonlinear, a claim of no solution is not certified', conditionedBy(growth, 'C1*exp(C2*x)', null, 'none'), 'unverified');
+expect('nonlinear, a formula with a free constant is not one solution', conditionedBy(growth, 'C1*exp(C2*x)', 'exp(C2*x)', 'one'), 'unverified');
+expect('nonlinear, x is missing', conditionedBy("y''=2*y*y',y(0)=0,y'(0)=1", 'C1*tan(C1*x+C2)', 'tan(x)', 'one'), 'verified');
+expect('nonlinear boundary data', conditionedBy("y*y''=(y')^2,y(0)=1,y(1)=2", 'C1*exp(C2*x)', '2^x', 'one'), 'verified');
+expect('nonlinear, the highest derivative squared has two branches', conditionedBy("(y'')^2=4,y(0)=0,y'(0)=0", 'C1+C2*x+x^2', 'x^2', 'one'), 'unverified');
+expect('nonlinear, a root of the slope', conditionedBy("y''=sqrt(1+(y')^2),y(0)=1,y'(0)=0", 'cosh(x+C1)+C2', 'cosh(x)', 'one'), 'verified');
+expect('a phase in the family, initial data', conditionedBy("y''+y=0,y(0)=1,y'(0)=0", 'C1*cos(x+C2)', 'cos(x)', 'one'), 'verified');
+expect('a phase in the family does not hide a whole family', conditionedBy("y''+y=0,y(0)=0,y(pi)=0", 'C1*cos(x+C2)', 'sin(x)', 'one'), 'unverified');
+// Half-order Bessel, written the way the model writes it: a power series divided by the root of |x|.
+const besselOverRoot = "x^2*y''+x*y'+(x^2-1/4)*y=0", six = { about: 0, through_power: 6 };
+const cosine = '1-x^2/2+x^4/24-x^6/720', sine = 'x*(1-x^2/6+x^4/120-x^6/5040)';
+expect('a series over sqrt(abs(x))', conditionedBy(besselOverRoot, `C1*(${cosine})/sqrt(abs(x))+C2*${sine}/sqrt(abs(x))`, null, '', six), 'verified');
+for (const [from, to] of [['1-x^2/2', '1-x^2/3'], ['x^4/24', 'x^4/25'], ['x^6/720', 'x^6/730']])
+  expect('the same with ' + to, conditionedBy(besselOverRoot, `C1*(${cosine.replace(from, to)})/sqrt(abs(x))+C2*${sine}/sqrt(abs(x))`, null, '', six), 'mismatch');
+expect('an error on the negative side only', conditionedBy(besselOverRoot, `C1*(${cosine}+(abs(x)-x)^3)/sqrt(abs(x))+C2*${sine}/sqrt(abs(x))`, null, '', six), 'unverified');
 for (let n = 5; n <= 8; n++) {
   const f = Array.from({ length: n }, (_, i) => 'C' + (i+1) + '*x^' + i).join('+');
   expect('order ' + n + ' Taylor and full rank', higher('y^(' + n + ')=0', f).status, 'verified');

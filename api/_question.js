@@ -13,12 +13,14 @@ export function questionFor(equation, points) {
   if (r.ok) {
     question.read_as = r.plain;
     if (Object.keys(r.renamed).length) question.letters = r.renamed;
-    if (Object.keys(r.constants).length) question.constants = r.constants;
     if (r.order > 1) {
       question.order = r.order;
+      if (Object.keys(r.givenConstants).length) question.constants = r.givenConstants;
+      if (Object.keys(r.testValues).length) question.test_values = r.testValues;
       if (r.conditions.length) question.conditions = r.conditions;
       return question;
     }
+    if (Object.keys(r.constants).length) question.constants = r.constants;
     if (r.initial.length) question.initial_conditions = r.initial;
   }
   if (points && points.length) question.points = points;

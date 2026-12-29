@@ -174,6 +174,30 @@ const { default: handler } = await import('../api/full-solution.js');
 const { default: spending } = await import('../api/spending.js');
 const ask = (equation, ip, points) => call(handler, { body: { equation, points }, headers: from(ip) });
 const get = async (id) => (await call(handler, { method: 'GET', query: { id } })).body;
+if (ROLE === 'higher-gaps') {
+  process.env.OPENAI_API_KEY='test-key'; process.env.ANTHROPIC_API_KEY='test-claude';
+  const {ordinaryAiry,seriesAnswer}=await import('./series-cases.mjs');
+  const payload={...GOOD,...seriesAnswer(ordinaryAiry),equation_as_program:ordinaryAiry.equation};
+  const good=await ask(ordinaryAiry.equation,'7.9.0.1');
+  astraHandsIn(good.body.id,payload);
+  const accepted=await get(good.body.id);
+  const bad=await ask(ordinaryAiry.equation,'7.9.0.2');
+  astraHandsIn(bad.body.id,{...payload,...seriesAnswer(ordinaryAiry,{basis:0,power:6})});
+  const review=await get(bad.body.id);
+  claudeHandsIn(review.id.split('~')[1],'approve_solution',{how_checked:'Fixture agreement.'});
+  const rejected=await get(review.id);
+  const impossible=await ask("y''+y=0,y(0)=0,y(pi)=1",'7.9.0.3');
+  astraHandsIn(impossible.body.id,{...GOOD,equation_as_program:"y''+y=0",general_solution:{y_of_x_and_C:'C1*cos(x)+C2*sin(x)'},
+    particular_solution:{how_many:'none',y_of_x:null,latex:''}});
+  const none=await get(impossible.body.id);
+  const repair=await ask(ordinaryAiry.equation,'7.9.0.4');
+  astraHandsIn(repair.body.id,{...payload,...seriesAnswer(ordinaryAiry,{basis:1,power:4})});
+  const next=await get(repair.body.id);
+  claudeHandsIn(next.id.split('~')[1],'submit_solution',payload);
+  const corrected=await get(next.id);
+  out(JSON.stringify([accepted.status,rejected.status,none.status,corrected.by,corrected.solution?.general_solution.series?.through_power]));
+  process.exit(0);
+}
 let r = await ask('y', '1.0.0.1');
 expect('no key at all: not switched on (503), and nobody is called', [r.status, /not switched on/.test(r.body.error), seen.length], [503, true, 0]);
 process.env.OPENAI_API_KEY = 'test-key'; process.env.ANTHROPIC_API_KEY = 'test-claude';
@@ -352,9 +376,15 @@ const { cases: highCases, family } = await import('./higher-cases.mjs');
 const [highEq, formula, wrongFormula, particular] = highCases[13];
 const highGood = { ...GOOD, ...family(formula, particular), equation_as_program: "y''+4*y=0", equation_latex: "y''+4y=0" };
 openai.mode = claude.mode = 'ok';
+delete process.env.SECOND_OPINION_WHEN_HARD;
+const reviewsBefore = claude.n;
 r = await ask(highEq, '7.0.0.1', [[0,9]]);
-astraHandsIn(r.body.id, highGood);
-expect('higher order: verified by substitution end to end', (await get(r.body.id)).solution?.particular_solution?.y_of_x, particular);
+astraHandsIn(r.body.id, { ...highGood, self_assessment: HARD.self_assessment });
+const quickAnswer = await get(r.body.id);
+expect('hard alone adds no reviewer to a verified higher-order solution',
+  [quickAnswer.by, quickAnswer.solution?.particular_solution?.y_of_x, claude.n - reviewsBefore], ['astra', particular, 0]);
+expect('a verified series and an inconsistent boundary problem pass; approval cannot release a wrong coefficient',
+  await child('higher-gaps',{}),['done','failed','done','claude',6]);
 r = await ask(highEq, '7.0.0.2');
 astraHandsIn(r.body.id, { ...highGood, general_solution: family(wrongFormula).general_solution });
 const review = await get(r.body.id);
@@ -369,7 +399,7 @@ const unverified = await get(r.body.id);
 claudeHandsIn(unverified.id.split('~')[1], 'approve_solution', { how_checked: 'Fixture approval.' });
 expect('agreement cannot release a rank-deficient higher-order answer', (await get(unverified.id)).status, 'failed');
 r = await ask(highEq, '7.0.0.5');
-astraHandsIn(r.body.id, { ...highGood, self_assessment: HARD.self_assessment });
+astraHandsIn(r.body.id, { ...highGood, self_assessment: UNSURE.self_assessment });
 const rankReview = await get(r.body.id);
 claudeHandsIn(rankReview.id.split('~')[1], 'submit_solution', { ...highGood, general_solution: { y_of_x_and_C: '(C1+C2)*cos(2*x)' } });
 expect('a rank-deficient correction cannot displace a verified higher-order solution', (await get(rankReview.id)).by, 'astra');
@@ -381,6 +411,9 @@ claudeHandsIn(r.body.id.split('~')[1], 'submit_solution', highGood);
 expect('the stand-in can solve an order-two equation from scratch', (await get(r.body.id)).status, 'done');
 process.env.SOLUTIONS_KEPT = 'on';
 const { nameOfQuestion, keepSolved, findSolved } = await import('../api/_solved.js');
+expect('symbolic and explicitly specialized solutions have separate cache entries', nameOfQuestion("y''+a*y=0") !== nameOfQuestion("y''+a*y=0,a=2"), true);
+expect('variable-coefficient series refresh while simple exact answers retain their former key',
+  [nameOfQuestion("y''+x*y=0").includes('~v2~'),nameOfQuestion("y''+4*y=0").includes('~v2~')],[true,false]);
 await keepSolved("y''+4y=0", { status: 'done', id: 'fixture', solution: highGood });
 expect('the cached family cannot stand in for a boundary solution', await findSolved(highEq), null);
 const reordered = "d2y/dx2+4y=0, y(pi/4)=1, y(0)=0";

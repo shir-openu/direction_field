@@ -10,6 +10,7 @@
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { cases as higherCases, family, zeroEndpoints, resonantEndpoints } from './higher-cases.mjs';
 
 const CHILD = process.argv[2] === 'child';
 let failed = 0;
@@ -39,10 +40,12 @@ function call(handler, { method = 'POST', body, query = {}, headers = {} } = {})
 }
 
 if (CHILD) {
-  // One start with the settings given in the environment; the parent looks at what was sent.
+  // Both orders use this child's configuration and the parent's local provider.
   const { default: handler } = await import('../api/full-solution.js');
-  const r = await call(handler, { body: { equation: 'y' }, headers: { 'x-forwarded-for': '9.9.9.9' } });
-  out(JSON.stringify(r.body));
+  for (const equation of ['y', zeroEndpoints[0]]) {
+    const r = await call(handler, { body: { equation }, headers: { 'x-forwarded-for': '9.9.9.9' } });
+    out(JSON.stringify(r.body));
+  }
   process.exit(0);
 }
 
@@ -247,22 +250,61 @@ process.env.SOLUTION_ACCESS = 'free'; delete process.env.GUMROAD_PRODUCT_ID;
 /* ---------------------------------------------------------------- 9. the settings in Vercel */
 const n2 = creates().length;
 const child = spawn(process.execPath, [fileURLToPath(import.meta.url), 'child'], {
-  env: { ...process.env, OPENAI_API_KEY: 'test-key', SOLUTION_MODEL: 'gpt-6.3-astra', SOLUTION_EFFORT: 'high', SOLUTION_MAX_OUTPUT_TOKENS: '9000' },
+  env: { ...process.env, OPENAI_API_KEY: 'test-key', SOLUTION_MODEL: 'gpt-6.3-astra', SOLUTION_EFFORT: 'medium', SOLUTION_MAX_OUTPUT_TOKENS: '9000' },
 });
 let childOut = '';
 child.stdout.on('data', (d) => { childOut += d; });
 await new Promise((res) => child.on('close', res));
-sent = creates().at(-1);
-expect('SOLUTION_MODEL / SOLUTION_EFFORT / SOLUTION_MAX_OUTPUT_TOKENS change the call without a change of code',
-  [creates().length - n2, sent.body.model, sent.body.reasoning.effort, sent.body.max_output_tokens], [1, 'gpt-6.3-astra', 'high', 9000]);
+const configured = creates().slice(n2).map(r => r.body);
+expect('both orders use the configured model, medium effort and output ceiling',
+  configured.map(b => [b.model, b.reasoning.effort, b.max_output_tokens]), Array(2).fill(['gpt-6.3-astra', 'medium', 9000]));
+const questions = configured.map(b => JSON.parse(b.input[1].content));
+expect('the actual solver request carries both zero endpoint values',
+  [questions[0]?.order || 1, questions[1]?.order, questions[1]?.conditions],
+  [1, 2, [{ d: 0, x: 0, value: 0 }, { d: 0, x: Math.PI, value: 0 }]]);
 
 // Inspect a real SDK request received by the local stand-in and the matching
 // read-back cleaner. None of the three graph points is a boundary condition.
 const { startSolution, tidy } = await import('../api/_solver.js');
+const { questionFor } = await import('../api/_question.js');
+const parameterQuestion = questionFor("(D^2+a^2)y=cos(b*x), b=2");
+expect('only typed assignments are sent as constants', [parameterQuestion.constants, parameterQuestion.test_values], [{b:2},{a:3}]);
+expect('a symbolic higher-order equation never claims supplied values', 'constants' in questionFor("(D^2+a^2)y=cos(b*x)"), false);
 const { INSTRUCTIONS_HIGHER, SOLUTION_SCHEMA_HIGHER } = await import('../api/_instructions.js');
+expect('editorial draft text stays outside the transmitted instructions', INSTRUCTIONS_HIGHER.includes('DRAFT'),false);
+expect('the program uses the checked branch without shaping the printed answer',INSTRUCTIONS_HIGHER.includes('never shape final_answer'),true);
 const { checkOnServer } = await import('../api/_check.js');
-const { cases: higherCases, family } = await import('./higher-cases.mjs');
-const [boundaryEq, right, wrong, particular] = higherCases[13];
+const {ordinaryAiry,seriesAnswer}=await import('./series-cases.mjs');
+const modelSeries=tidy(seriesAnswer(ordinaryAiry),ordinaryAiry.equation);
+const hyperbolic=[[],[]];
+let coefficient=1;
+for (let k=0;k<=40;k++) {
+  if (k) coefficient/=k;
+  hyperbolic[k%2].push(coefficient+'*x^'+k);
+}
+const longSeries=family(hyperbolic.map((terms,j)=>'C'+(j+1)+'*('+terms.join('+')+')').join('+'));
+longSeries.general_solution.series={about:0,through_power:40};
+expect('long genuine even and odd Taylor expansions survive the cleaner and the checker',
+  [longSeries.general_solution.y_of_x_and_C.length>600,checkOnServer("y''-y=0",tidy(longSeries,"y''-y=0")).status],[true,'verified']);
+expect('series metadata survives the SDK read-back and server verification',
+  [modelSeries.general_solution.series,checkOnServer(ordinaryAiry.equation,modelSeries).status],[{about:0,through_power:6},'verified']);
+const oscillator="(D^2+a^2)y=cos(b*x)";
+const generic=family('C1*cos(a*x)+C2*sin(a*x)+cos(b*x)/(a^2-b^2)');
+const expanded={...generic,equation_as_program:"y''+4*y=cos(b*x)"};
+expect('the program may substitute a typed value into the differential equation',checkOnServer(oscillator+',a=2',expanded).status,'verified');
+expect('a private probe cannot justify specializing the program equation',checkOnServer(oscillator,expanded).status,'mismatch');
+expect('the program cannot assign an untyped equation parameter',checkOnServer(oscillator,{...generic,equation_as_program:oscillator+',a=2'}).status,'mismatch');
+expect('generic frequencies verify against the distinct checker values',checkOnServer(oscillator,generic).status,'verified');
+const resonantFamily=family('C1*cos(a*x)+C2*sin(a*x)+x*sin(a*x)/(2*a)');
+expect('a resonance-only answer fails for unassigned frequencies',checkOnServer(oscillator,resonantFamily).status,'mismatch');
+expect('actual supplied resonance follows its own branch',checkOnServer(oscillator+',a=2,b=2',resonantFamily).status,'verified');
+const damped="y''+c*y'+k*y=0";
+for (const [suffix,f] of [
+  ['', 'exp(-c*x/2)*(C1*cos(sqrt(4*k-c^2)*x/2)+C2*sin(sqrt(4*k-c^2)*x/2))'],
+  [',c=4,k=4','(C1+C2*x)*exp(-c*x/2)'],
+  [',c=5','C1*exp((-c+sqrt(c^2-4*k))*x/2)+C2*exp((-c-sqrt(c^2-4*k))*x/2)'],
+]) expect('damping branch for '+(suffix || 'unspecified c and k'),checkOnServer(damped+suffix,family(f)).status,'verified');
+const [boundaryEq, right, , particular] = higherCases[13];
 process.env.OPENAI_API_KEY = 'test-key';
 await startSolution(boundaryEq, [[8,9]], 'fixture');
 const request = creates().at(-1).body;
@@ -271,8 +313,28 @@ expect('higher-order prompt, schema and normalized data reach the fake provider'
   [request.input[0].content, request.text.format.schema, asked.order, asked.conditions, 'points' in asked, JSON.parse(request.metadata.points)],
   [INSTRUCTIONS_HIGHER, SOLUTION_SCHEMA_HIGHER, 2, [{ d: 0, x: 0, value: 0 }, { d: 0, x: Math.PI/4, value: 1 }], false, []]);
 const cleaned = tidy(family(right, particular), boundaryEq);
+const impossibleEq="y''+y=0,y(0)=0,y(pi)=1";
+const impossible=tidy({...family('C1*cos(x)+C2*sin(x)'),particular_solution:{latex:'',how_many:'none',y_of_x:null}},impossibleEq);
+expect('no-solution certificate survives read-back and the server rank test',
+  [impossible.particular_solution.how_many,checkOnServer(impossibleEq,impossible).howMany], ['none','none']);
 expect('numbered constants and particular formula survive read-back', [cleaned.general_solution.y_of_x_and_C, cleaned.particular_solution.y_of_x], [right, particular]);
 expect('out-of-range integration constant is removed', tidy(family('C3*cos(x)', particular), boundaryEq).general_solution.y_of_x_and_C, null);
+const [resonantEq, resonantGeneral, , remaining] = resonantEndpoints;
+const boundaryFamily = tidy(family(resonantGeneral, remaining), resonantEq);
+expect('a free boundary constant survives cleaning and both endpoints are checked',
+  [boundaryFamily.particular_solution.y_of_x, checkOnServer(resonantEq, boundaryFamily, []).conditionsChecked], [remaining, 2]);
+const latex = 'y=C_1+C_2 x\\pm x^2';
+const branchEquation = "(y'')^2=4";
+const twoBranches = tidy({ ...family('C1+C2*x+x^2'), final_answer: { latex, remark: '' } }, branchEquation);
+expect('the textbook answer retains both signs while the checker receives an explicit branch',
+  [twoBranches.final_answer.latex, twoBranches.general_solution.y_of_x_and_C, checkOnServer(branchEquation, twoBranches, []).status],
+  [latex, 'C1+C2*x+x^2', 'verified']);
+const cubicEquation = "(3*y^2+1)*y''+6*y*(y')^2=0";
+const cubicAnswer = 'y^3+y=C_1 x+C_2';
+const cubicRoot = '2/sqrt(3)*sinh(asinh(3*sqrt(3)*(C1*x+C2)/2)/3)';
+const implicit = tidy({ ...family(cubicRoot), final_answer: { latex: cubicAnswer, remark: '' } }, cubicEquation);
+expect('a short implicit textbook answer survives checking its explicit real root',
+  [implicit.final_answer.latex, checkOnServer(cubicEquation, implicit, []).status], [cubicAnswer, 'verified']);
 for (const [eq, good, bad, p] of higherCases) {
   expect('server checks the higher-order family and counterexample for ' + eq,
     [checkOnServer(eq, family(good,p), []).status, checkOnServer(eq, family(bad,p), []).status], ['verified', 'mismatch']);

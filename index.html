@@ -1360,14 +1360,14 @@
         r.initial.slice(0, 3).forEach((p, i) => { x0s[i] = p[0]; y0s[i] = p[1]; });
       }
     }
-    // What was done with other letters: z' = 2tz is drawn as y and x, and a letter without a
-    // value counts as 1.
+    // The first-order drawing shows its defaults. Higher-order notes show only typed values.
     function readingNote(r) {
       const parts = [];
       const letters = Object.keys(r.renamed);
       if (letters.length) parts.push(letters.map((n) => n + (r.order > 1 ? ' is written as ' : ' is drawn as ') + r.renamed[n]).join(', '));
-      const constants = Object.keys(r.constants);
-      if (constants.length) parts.push(constants.map((n) => n + ' = ' + r.constants[n]).join(', ') + (r.order > 1 ? ' in the formula check' : ' in the drawing') + ' (for another value add for example  , ' + constants[0] + ' = 2)');
+      const constants = Object.keys(r.order > 1 ? r.givenConstants : r.constants);
+      if (constants.length && r.order > 1) parts.push(constants.map((n) => n + ' = ' + r.constants[n]).join(', '));
+      else if (constants.length) parts.push(constants.map((n) => n + ' = ' + r.constants[n]).join(', ') + ' in the drawing (for another value add for example  , ' + constants[0] + ' = 2)');
       return parts.join('; ');
     }
 
@@ -1975,6 +1975,14 @@
       if (check.order > 1) {
         verdict = check.status === 'verified' ? 'Checked on your device: the formula was differentiated and put into the equation at ' +
           check.samples + ' points, for ' + check.choices + ' choices of the constants.' : check.why;
+        if (check.status === 'verified' && check.series) {
+          const { about, through_power, residualThrough } = check.series;
+          const variable = about === 0 ? 'x' : '(x ' + (about < 0 ? '+ ' : '- ') + Math.abs(about) + ')';
+          const cancellation = residualThrough >= 0 ? 'all terms up to ' + variable + '^' + residualThrough + ' cancel' :
+            'the residual starts at the order required for this truncation';
+          verdict = 'Checked on your device: the series was put into the equation; ' + cancellation +
+            '. The solution was checked through power ' + through_power + '.';
+        }
       }
       root.appendChild(node('div', 'sol-verdict ' + v[0], verdict));
       if (rec.byAuthor) root.appendChild(node('div', 'sol-verdict unk', 'This page could not read the equation as it was typed. The check uses the equation as the AI read it: ' + s.equation_as_program));
@@ -1991,9 +1999,12 @@
       const answer = box(root, 'sol-answer', 'Final answer');
       if (s.final_answer && s.final_answer.latex) answer.appendChild(mathInto(node('div', 'sol-math'), s.final_answer.latex, true));
       if (s.final_answer && s.final_answer.remark) answer.appendChild(rich(node('div', 'sol-step'), s.final_answer.remark));
-      if (check.order > 1 && s.particular_solution?.latex) {
-        const particular = box(root, 'sol-answer', 'Solution for the given conditions');
-        particular.appendChild(mathInto(node('div', 'sol-math'), s.particular_solution.latex, true));
+      if (check.order > 1 && (s.particular_solution?.latex || check.howMany === 'none')) {
+        const title = check.status === 'verified' && check.howMany === 'none' ? 'No solution satisfies these conditions' :
+          check.status === 'verified' && check.howMany === 'infinitely many' ? 'Infinitely many solutions satisfy these conditions' : 'Solution for the given conditions';
+        const particular = box(root, 'sol-answer', title);
+        if (s.particular_solution?.latex) particular.appendChild(mathInto(node('div', 'sol-math'), s.particular_solution.latex, true));
+        if (check.status === 'verified' && check.conditionReason) particular.appendChild(node('div','sol-step',check.conditionReason));
         if (check.conditionsChecked) particular.appendChild(node('div', 'sol-small', 'Conditions checked on your device: ' + check.conditionsChecked + '.'));
       }
       // y(0) = 1 was typed with the equation: the constant of that one solution, computed here.

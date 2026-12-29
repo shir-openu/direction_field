@@ -156,6 +156,14 @@ for (const [lhs, rhs] of [
   check('operator or renamed form: ' + lhs, p.ok && t.ok && p.key() === t.key(), show(p));
 }
 const bc = read("y''+4y=0, y(0)=0, y(pi/4)=1, y'(0)=2");
+const symbolic = read("(D^2+a^2)y=cos(b*x)");
+check('symbolic frequencies use independent alphabetical values', symbolic.constants.a === 2 && symbolic.constants.b === 3 &&
+  Object.keys(symbolic.givenConstants).length === 0, show(symbolic));
+const mixed = read("y''+k*y=a+b+c+d+f, k=3");
+const capitals = read("y''+Z*y=a");
+check('case does not move a later letter ahead of a',capitals.testValues?.a===2 && capitals.testValues?.Z===3,show(capitals));
+check('assigned values are skipped by all five checker parameters',
+  JSON.stringify(mixed.testValues) === JSON.stringify({a:2,b:5,c:7,d:11,f:13}) && mixed.givenConstants.k === 3, show(mixed));
 check('typed derivative and boundary data', JSON.stringify(bc.conditions) === JSON.stringify([
   { d: 0, x: 0, value: 0 }, { d: 0, x: Math.PI / 4, value: 1 }, { d: 1, x: 0, value: 2 }]), show(bc));
 refused('(D+1)(x D+1)y=0', /product rule/, false);

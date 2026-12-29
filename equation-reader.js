@@ -953,7 +953,7 @@
         else if (k.n === dep) k.n = 'y';
         else if (k.n === ind) k.n = 'x';
         else if (!(operator && k.n === 'D')) {
-          k.t = 'par'; constants[k.n] = Object.hasOwn(given, k.n) ? given[k.n] : 1;
+          k.t = 'par'; constants[k.n] = given[k.n];
         }
       });
       const expanded = operator ? expandOperators(tree) : tree;
@@ -970,6 +970,22 @@
       fail('Write an equation containing a derivative.');
     }
     if (conditions.some(c => c.d >= order)) fail('Use boundary or initial data below the order of the equation.');
+    const givenConstants = {}, testValues = {}, occupied = new Set(Object.values(given));
+    let candidate = 2;
+    function nextPrime() {
+      for (;;) {
+        const p = candidate++;
+        if (occupied.has(p)) continue;
+        let d = 2;
+        while (d * d <= p && p % d) d++;
+        if (d * d > p) return p;
+      }
+    }
+    const alphabetic = (a,b) => a.localeCompare(b,'en',{sensitivity:'base'}) || (a<b ? -1 : 1);
+    for (const name of Object.keys(constants).sort(alphabetic)) {
+      if (Object.hasOwn(given, name)) givenConstants[name] = given[name];
+      else constants[name] = testValues[name] = nextPrime();
+    }
     const terms = [];
     function collect(k, sign) {
       if (k.t === '+' || k.t === '-') { collect(k.a, sign); collect(k.b, k.t === '+' ? sign : -sign); }
@@ -993,9 +1009,9 @@
       }
       return { residual, scale };
     }
-    function key() {
-      const letters = Object.keys(constants).sort(), probes = [];
-      const params = Object.fromEntries(letters.map((n, i) => [n, 1.3 + 0.41 * i]));
+    function key(assignments = {}) {
+      const letters = Object.keys(constants).filter(n => !Object.hasOwn(assignments,n)).sort(), probes = [];
+      const params = {...assignments, ...Object.fromEntries(letters.map((n, i) => [n, 1.3 + 0.41 * i]))};
       for (const [x, y] of PLACES) {
         const row = Array.from({ length: 7 }, (_, j) => {
           const jet = Array.from({ length: order + 1 }, (_, k) => y + 2 * Math.sin((j + 1.1) * (k + 1.7) + x));
@@ -1009,7 +1025,18 @@
       const values = pivot ? probes.map(v => finite(v) ? Number((v / pivot).toPrecision(8)) : '_').join(',') : display;
       return 'h' + order + '-' + hash(letters.join() + '|' + values);
     }
-    return { ok: true, order, plain: display, tex: tex(L) + '=' + tex(R), renamed, constants, conditions,
+    // Reuse the reader's affine decomposition with one marker for each derivative.
+    // The first entry is the free term, then the coefficients of y through y^(n).
+    const markers = Array.from({length:order+1}, (_, i) => '__jet' + i);
+    function markJet(k) {
+      if (k.t === 'der' || k.t === 'var' && k.n === 'y') return {t:'var', n:markers[k.d || 0]};
+      if (!k.a) return k;
+      return {...k, a:markJet(k.a), ...(k.b && {b:markJet(k.b)})};
+    }
+    const marked = markJet(sub(L,R)), affine = linear(marked, markers);
+    const linearCoefficients = affine && [affine[0], ...markers.map(m => linear(marked,[m])[1])].map(plain);
+    const residualExpressions = () => terms.map(([k, sign]) => [plain(markJet(k)), sign]);
+    return { ok: true, order, plain: display, tex: tex(L) + '=' + tex(R), renamed, constants, givenConstants, testValues, conditions, linearCoefficients, residualExpressions,
       initial: [], residual: (x, jet) => evaluate(x, jet, constants).residual,
       residualTerms: (x, jet) => evaluate(x, jet, constants), key };
   }

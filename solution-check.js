@@ -68,9 +68,10 @@
   }
 
   // compile('C*exp(x^2) - x^2 - 1', ['x','C']) -> function ({x, C}) -> number
-  function parseFormula(src, vars) {
+  const formulaLimit = series => series == null ? 600 : 4096;
+  function parseFormula(src, vars, limit = 600) {
     if (typeof src !== 'string' || !src.trim()) throw new Error('empty expression');
-    if (src.length > 600) throw new Error('expression too long');
+    if (src.length > limit) throw new Error('expression too long');
     var toks = tokenize(src.replace(/\u2212/g, '-').replace(/[\u00b7\u00d7]/g, '*').replace(/\*\*/g, '^'));
     var pos = 0;
     function peek() { return toks[pos]; }
@@ -178,7 +179,7 @@
   // Coefficient k is f^(k)(x)/k!. All operations are truncated at the requested
   // order. With a parameter selected, a second series carries the exact partial
   // derivative by that parameter, including all its mixed derivatives in x.
-  function taylor(n) {
+  function taylor(n, exactQuarterTurns = false) {
     const constant = v => [v, ...Array(n).fill(0)], one = constant(1);
     const scale = (a, v) => a.map(z => z * v);
     const add = (a, b, sign = 1) => a.map((v, i) => v + sign * b[i]);
@@ -233,6 +234,16 @@
     function sincos(a, hyperbolic) {
       const s = constant((hyperbolic ? Math.sinh : Math.sin)(a[0]));
       const c = constant((hyperbolic ? Math.cosh : Math.cos)(a[0]));
+      // At a typed boundary such as pi, a known zero must not masquerade as a
+      // tiny independent column. Never snap a nearby angle or a tiny interval.
+      if (exactQuarterTurns && !hyperbolic) {
+        const k = Math.round(a[0] / (Math.PI/2));
+        if (Math.abs(k) < 1e6 && a[0] === k*(Math.PI/2)) {
+          const quarter = (k%4+4)%4;
+          s[0] = [0,1,0,-1][quarter];
+          c[0] = [1,0,-1,0][quarter];
+        }
+      }
       for (let k = 1; k <= n; k++) {
         for (let i = 1; i <= k; i++) {
           s[k] += i * a[i] * c[k-i]; c[k] += i * a[i] * s[k-i];
@@ -282,8 +293,9 @@
     return function evaluate(k, env, parameter) {
       if (k.t === 'num') return { v: constant(k.v) };
       if (k.t === 'var') {
+        if (Array.isArray(env[k.name])) return {v:env[k.name]};
         const v = constant(env[k.name]);
-        if (k.name === 'x') v[1] = 1;
+        if (n && k.name === 'x') v[1] = 1;
         return { v, c: k.name === parameter ? one : null };
       }
       const a = evaluate(k.a, env, parameter);
@@ -336,6 +348,276 @@
     return true;
   }
 
+  // Structural certificate: the coefficients of the integration constants may be
+  // arbitrary functions of x, but must not themselves depend on those constants.
+  function constantDegree(k, names) {
+    if (!k.a) return k.t === 'var' && names.includes(k.name) ? 1 : 0;
+    const a = constantDegree(k.a, names);
+    if (k.t === 'neg') return a;
+    if (k.t === 'fn') return a ? Infinity : 0;
+    const b = constantDegree(k.b, names);
+    if (k.t === '+' || k.t === '-') return Math.max(a,b);
+    if (k.t === '*') return a+b;
+    if (k.t === '/') return b ? Infinity : a;
+    if (!a && !b) return 0;
+    return k.b.t === 'num' && k.b.v === 1 ? a : Infinity;
+  }
+
+  // Rows and columns arrive in their natural units. Values close to, but not
+  // at, floating-point noise leave the rank undecided.
+  function matrixRank(rows) {
+    const m = rows.map(row => row.slice());
+    let rank = 0;
+    for (let j = 0; j < m[0].length && rank < m.length; j++) {
+      let p = rank;
+      for (let i = rank+1; i < m.length; i++) if (Math.abs(m[i][j]) > Math.abs(m[p][j])) p = i;
+      const pivot = Math.abs(m[p][j]);
+      if (!finite(pivot)) return null;
+      if (pivot === 0) continue;
+      if (pivot < 1e-10) return null;
+      [m[rank],m[p]] = [m[p],m[rank]];
+      for (let i = rank+1; i < m.length; i++) {
+        const ratio = m[i][j]/m[rank][j];
+        for (let k = j+1; k < m[i].length; k++) m[i][k] -= ratio*m[rank][k];
+      }
+      rank++;
+    }
+    return rank;
+  }
+
+  function boundaryRanks(ode, general, names, factorial) {
+    const rows = [], rhs = [], scales = names.map(() => 0);
+    const evaluate = taylor(ode.order, true);
+    const origin = Object.fromEntries(names.map(c => [c,0]));
+    let rhsScale = 0;
+    for (const condition of ode.conditions) {
+      const env = {...ode.constants, ...origin, x:condition.x}, d = condition.d;
+      const offsetJet = evaluate(general,env).v.slice(0,names.length).map((v,k) => v*factorial[k]);
+      const offset = offsetJet[d];
+      const row = names.map((name,j) => {
+        const jet = evaluate(general,env,name).c;
+        if (!jet) return 0;
+        // sin(pi) is roundoff, not a whole column to normalize to one.
+        for (let k=0; k<names.length; k++) scales[j] = Math.max(scales[j], Math.abs(jet[k]*factorial[k]));
+        return jet[d] * factorial[d];
+      });
+      if (![...offsetJet,...row,...scales].every(finite)) return null;
+      rows.push(row); rhs.push(condition.value-offset);
+      rhsScale = Math.max(rhsScale, Math.abs(condition.value), ...offsetJet.map(Math.abs));
+    }
+    const normalized = rows.map(row => row.map((a,j) => a/(scales[j] || 1)));
+    const rank = matrixRank(normalized);
+    const augmented = matrixRank(normalized.map((row,i) => [...row, rhs[i]/(rhsScale || 1)]));
+    if (rank === null || augmented === null) return null;
+    return {rank, augmented, count: augmented > rank ? 'none' : rank === names.length ? 'one' : 'infinitely many'};
+  }
+
+  function dimensionAt(tree, env, names, evaluate) {
+    const cols = names.map(name => evaluate(tree,env,name).c?.slice(0,names.length) || names.map(() => 0));
+    const scales = cols.map(col => Math.max(...col.map(Math.abs)) || 1);
+    return matrixRank(names.map((_,i) => cols.map((col,j) => col[i]/scales[j])));
+  }
+
+  // Finite sums of a*z^p*log(|z|)^l, z=x-about. Keep the magnitude of the
+  // contributions to each coefficient so cancellation has its own roundoff scale.
+  function addTerm(poly, p, l, a) {
+    if (!finite(p) || !finite(a)) throw Error('non-finite series coefficient');
+    if (!a) return;
+    p = Number(p.toPrecision(13));
+    const key = p + ':' + l, term = poly.get(key);
+    if (term) { term.a += a; term.scale += Math.abs(a); }
+    else poly.set(key,{p,l,a,scale:Math.abs(a)});
+    if (poly.size > 1024) throw Error('series expansion exceeds the checker capacity');
+  }
+  function monomial(p, a, l=0) {
+    const poly = new Map();
+    addTerm(poly,p,l,a);
+    return poly;
+  }
+  function plusPoly(left,right,sign=1) {
+    const out = new Map();
+    for (const t of left.values()) addTerm(out,t.p,t.l,t.a);
+    for (const t of right.values()) addTerm(out,t.p,t.l,sign*t.a);
+    return out;
+  }
+  function timesPoly(left,right) {
+    const out = new Map();
+    for (const u of left.values()) for (const v of right.values()) addTerm(out,u.p+v.p,u.l+v.l,u.a*v.a);
+    return out;
+  }
+  function derivativePoly(poly) {
+    const out = new Map();
+    for (const t of poly.values()) {
+      addTerm(out,t.p-1,t.l,t.p*t.a);
+      if (t.l) addTerm(out,t.p-1,t.l-1,t.l*t.a);
+    }
+    return out;
+  }
+  const nonzeroTerms = poly => [...poly.values()].filter(t => t.a !== 0);
+  function powerPoly(poly, exponent, ratio) {
+    const terms = nonzeroTerms(poly);
+    if (!terms.length) return monomial(0,Math.pow(0,exponent));
+    if (terms.length === 1) {
+      const t = terms[0];
+      if (t.l && (!Number.isInteger(exponent) || exponent < 0)) throw Error('unsupported logarithmic exponent');
+      return monomial(t.p*exponent,realPower(t.a,exponent,ratio),t.l*exponent);
+    }
+    if (!Number.isSafeInteger(exponent) || exponent < 0) throw Error('expected a finite polynomial or a Frobenius factor');
+    let out=monomial(0,1), base=poly;
+    for (let k=exponent; k; k=Math.floor(k/2)) {
+      if (k%2) out=timesPoly(out,base);
+      if (k>1) base=timesPoly(base,base);
+    }
+    return out;
+  }
+  function polynomial(tree,env,about) {
+    function expand(k) {
+      if (k.t==='num') return monomial(0,k.v);
+      if (k.t==='var') return k.name==='x' ? plusPoly(monomial(0,about),monomial(1,1)) : monomial(0,env[k.name]);
+      const logAbs=k.t==='fn' && /^(ln|log)$/.test(k.name) && k.a.t==='fn' && k.a.name==='abs';
+      const left=expand(logAbs ? k.a.a : k.a);
+      if (k.t==='neg') return timesPoly(monomial(0,-1),left);
+      if (k.t==='fn') {
+        const terms=nonzeroTerms(left);
+        if (terms.every(t=>!t.p && !t.l)) return monomial(0,FUNCS[k.name](terms[0]?.a || 0));
+        // |z|^r and z^r obey the same rule, (|z|^r)' = r |z|^r / z, so the powers cancel in the same way on
+        // both sides of the centre; the halving test below puts the real |z| in on both sides.
+        if (k.name==='abs' && terms.length===1 && !terms[0].l) return monomial(terms[0].p,Math.abs(terms[0].a));
+        if (k.name==='sqrt' || k.name==='cbrt') return powerPoly(left,k.name==='sqrt' ? .5 : 1/3,k.name==='cbrt' ? [1,3] : null);
+        if (/^(ln|log)$/.test(k.name) && terms.length===1 && !terms[0].l) {
+          const t=terms[0];
+          return plusPoly(monomial(0,Math.log(logAbs ? Math.abs(t.a) : t.a)),monomial(0,t.p,1));
+        }
+        throw Error('expected a truncated sum of powers');
+      }
+      const right=expand(k.b);
+      if (k.t==='+') return plusPoly(left,right);
+      if (k.t==='-') return plusPoly(left,right,-1);
+      if (k.t==='*') return timesPoly(left,right);
+      if (k.t==='/') return timesPoly(left,powerPoly(right,-1));
+      const exponent=nonzeroTerms(right);
+      if (exponent.some(t=>t.p || t.l)) throw Error('series exponent depends on x');
+      return powerPoly(left,exponent[0]?.a || 0,k.ratio);
+    }
+    return expand(tree);
+  }
+
+  function lowestPower(poly) { return Math.min(...nonzeroTerms(poly).map(t=>t.p)); }
+  function coefficientSeries(text,env,about,depth) {
+    const k=parseFormula(text,['x',...Object.keys(env)]);
+    try { return {poly:polynomial(k,env,about), exact:true}; }
+    catch {
+      if (depth>320) throw Error('the requested analytic coefficient expansion exceeds the checker capacity');
+      const coefficients=taylor(depth)(k,{...env,x:about}).v, poly=new Map();
+      coefficients.forEach((a,p)=>addTerm(poly,p,0,a));
+      return {poly,exact:false};
+    }
+  }
+  function linearSeriesResidual(coefficients,poly,homogeneous) {
+    const out=new Map();
+    if (!homogeneous) for (const t of coefficients[0].poly.values()) addTerm(out,t.p,t.l,t.a);
+    for (const coefficient of coefficients.slice(1)) {
+      for (const u of coefficient.poly.values()) for (const v of poly.values()) addTerm(out,u.p+v.p,u.l+v.l,u.a*v.a);
+      poly=derivativePoly(poly);
+    }
+    return out;
+  }
+  // At an ordinary point a nonlinear residual can instead be composed directly
+  // in Taylor arithmetic, with each derivative supplied as a Taylor series.
+  function nonlinearSeriesResidual(ode,poly,about,depth) {
+    if (depth>320) throw Error('the requested nonlinear Taylor expansion exceeds the checker capacity');
+    const env={...ode.constants,x:about}, markers=[], out=new Map(), evaluate=taylor(depth);
+    for (let d=0; d<=ode.order; d++) {
+      const marker='__jet'+d;
+      const terms=nonzeroTerms(poly);
+      if (terms.some(t=>!Number.isInteger(t.p) || t.p<0 || t.l)) throw Error('a nonlinear singular expansion cannot be certified');
+      env[marker]=Array.from({length:depth+1},(_,i)=>poly.get(i+':0')?.a || 0);
+      markers.push(marker);
+      poly=derivativePoly(poly);
+    }
+    for (const [text,sign] of ode.residualExpressions()) {
+      const tree=parseFormula(text,['x',...Object.keys(ode.constants),...markers]);
+      evaluate(tree,env).v.forEach((a,p)=>addTerm(out,p,0,sign*a));
+    }
+    return out;
+  }
+
+  function checkSeries(ode,series,general,particular,names,vectors,evaluate,derivatives,out,stop) {
+    const {about, through_power:N}=series, n=ode.order;
+    if (!finite(about) || !Number.isSafeInteger(N) || N<6) return stop('The series needs a finite centre and an integer truncation degree of at least six');
+    const zeros=Object.fromEntries(names.map(name=>[name,0]));
+    const rows=[];
+    for (const tree of [general,particular].filter(Boolean)) {
+      const make=v=>polynomial(tree,{...ode.constants,...v},about), offset=make(zeros);
+      rows.push({poly:offset,isolated:true});
+      if (ode.linearCoefficients) for (const name of names) {
+        const vector={...zeros,[name]:1}, basis=make(vector);
+        rows.push({poly:plusPoly(basis,offset,-1),homogeneous:true,isolated:true});
+        rows.push({poly:basis,tree,vector});
+      }
+      for (const vector of vectors) rows.push({poly:make(vector),tree,vector});
+    }
+    const roots=rows.map(row=>lowestPower(row.poly)).filter(finite);
+    const depth=Math.ceil(N+2*n+Math.max(0,...roots.map(Math.abs))+2);
+    const coefficients=ode.linearCoefficients?.map(s=>coefficientSeries(s,ode.constants,about,depth));
+    const orders=coefficients?.slice(1).map(c=>lowestPower(c.poly));
+    if (orders && !finite(orders[n])) return stop('The leading coefficient vanishes through the checking depth');
+    const singular=orders && orders.some(order=>order<orders[n]);
+    const shift=orders ? Math.min(...orders.map((p,d)=>p-d)) : -n;
+    let through=Infinity, leading=false, exact=!!coefficients && coefficients.every(c=>c.exact);
+    const locations=new Set();
+    for (const row of rows) {
+      const terms=nonzeroTerms(row.poly);
+      const r=singular && terms.length ? lowestPower(row.poly) : 0;
+      if (!singular && terms.some(t=>t.l || t.p<0 || !Number.isInteger(t.p))) return stop('Expected ordinary integer powers at the expansion centre');
+      if ((!singular || row.isolated) && terms.some(t=>t.p>N+r+1e-9)) return stop('The formula contains terms beyond the declared truncation');
+      const residual=coefficients ? linearSeriesResidual(coefficients,row.poly,row.homogeneous) :
+        nonlinearSeriesResidual(ode,row.poly,about,Math.max(0,N-n));
+      const cutoff=N+r+1+shift;
+      for (const t of residual.values()) {
+        if (Math.abs(t.a)<=256*Number.EPSILON*t.scale) continue;
+        exact=false;
+        if (t.p<cutoff-1e-9) return stop('A series coefficient leaves a residual at power '+t.p,about,true);
+        through=Math.min(through,Math.ceil(t.p-1e-9)-1);
+      }
+      if (!coefficients || coefficients.some(c=>!c.exact)) through=Math.min(through,Math.ceil(cutoff-1e-9)-1);
+      if (!row.tree) continue;
+      let sides=0;
+      for (const sign of [1,-1]) {
+        const probes=[.2,.1,.05].map(h=>{
+          const x=about+sign*h, env={...ode.constants,...row.vector,x}, jet=derivatives(row.tree,env);
+          if (!jet.every(finite)) return null;
+          const {residual,scale}=ode.residualTerms(x,jet);
+          if (!finite(residual) || !finite(scale)) return null;
+          if (row.tree===general && out.wronskianAt===null && independent(names.map(c=>evaluate(general,env,c).c))) out.wronskianAt=x;
+          if (row.tree===general) {
+            const perturbed=jet.slice(); perturbed[n]+=1+Math.abs(jet[n]);
+            const q=ode.residualTerms(x,perturbed);
+            if (finite(q.residual) && Math.abs(q.residual-residual)>1e-8*Math.max(scale,q.scale)) leading=true;
+          }
+          return {x,size:Math.abs(residual),noise:128*Number.EPSILON*scale};
+        });
+        if (probes.every(v=>!v)) continue;
+        if (probes.some(v=>!v)) return stop('The series is undefined at part of the halving sequence');
+        sides++;
+        for (const p of probes) locations.add(p.x);
+        for (let i=1;i<probes.length;i++) {
+          const a=probes[i-1], b=probes[i];
+          if (b.size<=b.noise) continue;
+          // Bound the double-precision uncertainty before rejecting an observed order.
+          if (Math.log2((a.size+a.noise)/(b.size-b.noise)) < N+1-n+r-.3)
+            return stop('The observed residual order falls below the series threshold',b.x);
+        }
+      }
+      if (!sides) return stop('The series is undefined on both sides of its centre');
+    }
+    if (out.wronskianAt===null || !leading) return stop('The series did not establish an independent family for the stated equation order');
+    if (!exact && ode.conditions.some(c=>c.x!==about)) return stop('A finite expansion cannot certify boundary values away from its centre');
+    out.samples=locations.size; out.choices=vectors.length+(coefficients ? names.length : 0);
+    out.series={about,through_power:N,residualThrough:finite(through) ? through : N};
+    return null;
+  }
+
   function verifyHigher(ode, solution, view) {
     const n = ode.order, evaluate = taylor(n), params = Object.keys(ode.constants);
     const names = Array.from({ length: n }, (_, i) => 'C' + (i+1));
@@ -347,20 +629,26 @@
       if (x !== undefined) out.x = x;
       return out;
     }
-    if (!solution || solution.has_closed_form === false || !solution.general_solution?.y_of_x_and_C) {
+    const series=solution?.general_solution?.series;
+    if (!solution || (solution.has_closed_form === false && series == null) || !solution.general_solution?.y_of_x_and_C) {
       return stop('There is no explicit closed-form general solution to differentiate');
     }
     try {
       const formula = solution.general_solution.y_of_x_and_C;
-      const general = parseFormula(formula, ['x', ...names, ...params]);
+      const variables = ['x', ...names, ...params];
+      const general = parseFormula(formula, variables, formulaLimit(series));
       out.formulas.y = formula;
-      const special = [];
-      if (solution.particular_solution?.y_of_x) {
-        special.push({ name: 'The particular solution', tree: parseFormula(solution.particular_solution.y_of_x, ['x', ...params]) });
-      } else if (ode.conditions.length || solution.particular_solution) return stop('The particular solution needs an explicit formula');
+      const claim = solution.particular_solution?.how_many;
+      const conditioned = solution.particular_solution?.y_of_x;
+      const particular = conditioned ? parseFormula(conditioned, variables, formulaLimit(series)) : null;
+      if (claim !== undefined && !['one','infinitely many','none'].includes(claim)) return stop('Unknown count for the conditioned solutions');
+      if (solution.particular_solution && !ode.conditions.length) return stop('A conditioned solution was given without any typed conditions');
+      if (claim === 'none' && conditioned !== null) return stop('A claim of no solution must have a null formula');
+      if (ode.conditions.length && !particular && claim !== 'none') return stop('The particular solution needs an explicit formula');
+      const singularTrees = [];
       for (const branch of solution.singular_solutions || []) {
         if (!branch?.y_of_x) return stop('A singular solution has no explicit formula to differentiate');
-        special.push({ name: 'A singular solution', tree: parseFormula(branch.y_of_x, ['x', ...params]) });
+        singularTrees.push(parseFormula(branch.y_of_x, ['x', ...params]));
       }
       const vectors = Array.from({ length: 4 }, (_, i) => Object.fromEntries(names.map((name, j) =>
         [name, Math.sin((i+1.25)*(j+1.7)) + (i-1.5)*0.23])));
@@ -384,49 +672,121 @@
         candidates.add(x); candidates.add(-x); candidates.add(lo + (hi-lo)*(i+0.41)/64);
         for (const c of ode.conditions) { candidates.add(c.x + x); candidates.add(c.x - x); }
       }
-      let constrainsHighest = false;
-      for (const x of candidates) {
-        let defined = true;
-        for (const vector of vectors) {
-          const env = { ...ode.constants, ...vector, x };
-          const jet = derivatives(general, env);
-          const valid = checkValues(x, jet, 'The general solution');
-          if (out.status === 'mismatch') return out;
-          defined = defined && valid;
-          if (valid && out.wronskianAt === null && independent(names.map(c => evaluate(general, env, c).c))) out.wronskianAt = x;
-          if (valid && !constrainsHighest) {
-            // Try other values for the highest derivative itself. When a parameter
-            // annuls the equation, even a full-rank arbitrary family would pass.
-            for (const delta of [1.25, -0.75]) {
-              const other = jet.slice();
-              other[n] += delta * (1 + Math.abs(jet[n]));
-              const r = ode.residualTerms(x, other);
-              if (finite(r.residual) && finite(r.scale) && Math.abs(r.residual) > 1e-8 * r.scale) { constrainsHighest = true; break; }
+      // Does y^(n) enter the equation to the first power only? Equal steps of y^(n) then give equal steps of the residual.
+      function highestIsLinear(tree) {
+        let places = 0;
+        for (const c of ode.conditions) for (const h of [0.31, -0.27, 0.83, -0.71]) {
+          const x = c.x + h, jet = derivatives(tree, { ...ode.constants, x });
+          if (!jet.every(finite)) continue;
+          const r = [-1.5, -0.5, 0.5, 1.5].map(step => {
+            const other = jet.slice();
+            other[n] += step * (1 + Math.abs(jet[n]));
+            return ode.residualTerms(x, other);
+          });
+          if (!r.every(v => finite(v.residual) && finite(v.scale))) return false;
+          const size = 1e-9 * Math.max(...r.map(v => v.scale));
+          if ([1, 2].some(i => Math.abs(r[i-1].residual - 2*r[i].residual + r[i+1].residual) > size)) return false;
+          places++;
+        }
+        return places > 1;
+      }
+      function checkClosed() {
+        let constrainsHighest = false;
+        for (const x of candidates) {
+          let defined = true;
+          for (const vector of vectors) {
+            const env = { ...ode.constants, ...vector, x };
+            const jet = derivatives(general, env);
+            const valid = checkValues(x, jet, 'The general solution');
+            if (out.status === 'mismatch') return out;
+            defined = defined && valid;
+            // Dependent boundary equations can leave an integration constant free.
+            if (particular) {
+              const satisfies = checkValues(x, derivatives(particular, env), 'The particular solution');
+              if (out.status === 'mismatch') return out;
+              defined = defined && satisfies;
+            }
+            if (valid && out.wronskianAt === null && independent(names.map(c => evaluate(general, env, c).c))) out.wronskianAt = x;
+            if (valid && !constrainsHighest) {
+              // Try other values for the highest derivative itself. When a parameter
+              // annuls the equation, even a full-rank arbitrary family would pass.
+              for (const delta of [1.25, -0.75]) {
+                const other = jet.slice();
+                other[n] += delta * (1 + Math.abs(jet[n]));
+                const r = ode.residualTerms(x, other);
+                if (finite(r.residual) && finite(r.scale) && Math.abs(r.residual) > 1e-8 * r.scale) { constrainsHighest = true; break; }
+              }
             }
           }
+          for (const tree of singularTrees) {
+            const valid = checkValues(x, derivatives(tree, { ...ode.constants, x }), 'A singular solution');
+            if (out.status === 'mismatch') return out;
+            defined = defined && valid;
+          }
+          if (defined) out.samples++;
+          if (out.samples >= 12 && out.wronskianAt !== null && constrainsHighest) break;
         }
-        for (const s of special) {
-          const valid = checkValues(x, derivatives(s.tree, { ...ode.constants, x }), s.name);
-          if (out.status === 'mismatch') return out;
-          defined = defined && valid;
-        }
-        if (defined) out.samples++;
-        if (out.samples >= 12 && out.wronskianAt !== null && constrainsHighest) break;
+        out.choices = vectors.length;
+        if (out.samples < 12) return stop('The formulas are defined at too few shared test points');
+        if (out.wronskianAt === null) return stop('The Wronskian did not establish independence of all ' + n + ' constants');
+        if (!constrainsHighest) return stop('The equation did not constrain the highest derivative on the tested family');
+        return null;
       }
-      out.choices = vectors.length;
-      if (out.samples < 12) return stop('The formulas are defined at too few shared test points');
-      if (out.wronskianAt === null) return stop('The Wronskian did not establish independence of all ' + n + ' constants');
-      if (!constrainsHighest) return stop('The equation did not constrain the highest derivative on the tested family');
-      for (const c of ode.conditions) {
-        const values = derivatives(special[0].tree, { ...ode.constants, x: c.x }), actual = values[c.d];
-        if (!finite(actual)) return stop('The particular solution is undefined at a typed condition', c.x);
-        if (Math.abs(actual-c.value) > 1e-8*Math.max(1, Math.abs(actual), Math.abs(c.value))) {
-          return stop('The particular solution fails the condition on derivative ' + c.d, c.x, true);
+      const problem=series == null ? checkClosed() : checkSeries(ode,series,general,particular,names,vectors,evaluate,derivatives,out,stop);
+      if (problem) return problem;
+      if (series != null) for (const tree of singularTrees) {
+        let good=0;
+        for (const x of candidates) {
+          if (checkValues(x,derivatives(tree,{...ode.constants,x}),'A singular solution')) good++;
+          if (out.status==='mismatch') return out;
+          if (good>=12) break;
         }
-        // At a regular endpoint, a contradictory ODE value also counts.
-        checkValues(c.x, values, 'The particular solution');
-        if (out.status === 'mismatch') return out;
+        if (good<12) return stop('The singular solution was defined at too few points');
+      }
+      // The number of solutions is counted by ranks, which needs a linear equation and a family linear in its
+      // constants. Without that, one explicit solution without free constants is still checked by substitution
+      // and against every condition, and nothing is said about how many there are. Left out: a linear boundary
+      // problem, where the true answer can be a whole family, and an equation such as (y'')^2 = 4, whose
+      // branches all meet the same data.
+      const countable = ode.linearCoefficients && constantDegree(general,names) <= 1 && !(particular && constantDegree(particular,names) > 1);
+      if (ode.conditions.length && !countable) {
+        const initial = new Set(ode.conditions.map(c => c.x)).size === 1 && new Set(ode.conditions.map(c => c.d)).size === n;
+        if (!particular || constantDegree(particular,names) || claim !== undefined && claim !== 'one' ||
+            !(ode.linearCoefficients ? initial : highestIsLinear(particular))) {
+          return stop('A linear rank test cannot establish multiplicity for this equation or parameterization');
+        }
+      }
+      for (const c of ode.conditions) {
+        if (!particular) break;
+        for (const vector of vectors) {
+          const values = derivatives(particular, { ...ode.constants, ...vector, x: c.x }), actual = values[c.d];
+          if (!finite(actual)) return stop('The particular solution is undefined at a typed condition', c.x);
+          if (Math.abs(actual-c.value) > 1e-8*Math.max(1, Math.abs(actual), Math.abs(c.value))) {
+            return stop('The particular solution fails the condition on derivative ' + c.d, c.x, true);
+          }
+          // At a regular endpoint, a contradictory ODE value also counts.
+          checkValues(c.x, values, 'The particular solution');
+          if (out.status === 'mismatch') return out;
+        }
         out.conditionsChecked++;
+      }
+      if (ode.conditions.length && countable) {
+        const ranks = boundaryRanks(ode,general,names,factorial);
+        if (!ranks) return stop('The boundary system is undefined or too close to singular to classify');
+        out.conditionRank = ranks.rank; out.augmentedRank = ranks.augmented; out.howMany = ranks.count;
+        if (claim !== undefined && claim !== ranks.count || particular && ranks.count === 'none') {
+          return stop('The stated multiplicity disagrees with the ranks of the boundary system', undefined, true);
+        }
+        if (particular) {
+          const dimension = dimensionAt(particular,{...ode.constants,...vectors[0],x:out.wronskianAt},names,evaluate);
+          if (dimension === null) return stop('The number of independent free constants in the conditioned formula is uncertain');
+          if (dimension !== n-ranks.rank) return stop('The conditioned formula has the wrong number of independent free constants', undefined, true);
+        }
+        out.conditionsChecked = ode.conditions.length;
+        const free=n-ranks.rank;
+        out.conditionReason = ranks.count === 'none' ? 'The boundary equations are inconsistent (coefficient rank ' + ranks.rank +
+          ', augmented rank ' + ranks.augmented + ').' : 'The boundary equations have rank ' + ranks.rank + ' and leave ' + free +
+          (free === 1 ? ' free constant.' : ' free constants.');
       }
       out.status = 'verified';
       return out;
@@ -819,5 +1179,5 @@
   var MORE_POINTS = [[0.4, 1.3], [1.2, -0.8], [-0.9, 0.6], [1.7, 2.1], [-1.6, -1.4]];
   var OTHER_POINTS = [[0.3, 0.4], [0.6, 0.2], [1.4, 0.7], [2.3, 0.5], [2.6, 3.1], [-0.4, 0.3], [0.5, -0.35], [3.4, 1.2]];
 
-  root.DFCheck = { compile: compile, verify: verify, march: march, curveCheck: curveCheck, fitC: fitC, MORE_POINTS: MORE_POINTS, OTHER_POINTS: OTHER_POINTS };
+  root.DFCheck = { compile: compile, verify: verify, march: march, curveCheck: curveCheck, fitC: fitC, formulaLimit, MORE_POINTS: MORE_POINTS, OTHER_POINTS: OTHER_POINTS };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
