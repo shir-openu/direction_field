@@ -981,7 +981,8 @@
         if (d * d > p) return p;
       }
     }
-    for (const name of Object.keys(constants).sort()) {
+    const alphabetic = (a,b) => a.localeCompare(b,'en',{sensitivity:'base'}) || (a<b ? -1 : 1);
+    for (const name of Object.keys(constants).sort(alphabetic)) {
       if (Object.hasOwn(given, name)) givenConstants[name] = given[name];
       else constants[name] = testValues[name] = nextPrime();
     }
@@ -1026,7 +1027,7 @@
     }
     // Reuse the reader's affine decomposition with one marker for each derivative.
     // The first entry is the free term, then the coefficients of y through y^(n).
-    const markers = Array.from({length:order+1}, (_, i) => '@' + i);
+    const markers = Array.from({length:order+1}, (_, i) => '__jet' + i);
     function markJet(k) {
       if (k.t === 'der' || k.t === 'var' && k.n === 'y') return {t:'var', n:markers[k.d || 0]};
       if (!k.a) return k;
@@ -1034,7 +1035,8 @@
     }
     const marked = markJet(sub(L,R)), affine = linear(marked, markers);
     const linearCoefficients = affine && [affine[0], ...markers.map(m => linear(marked,[m])[1])].map(plain);
-    return { ok: true, order, plain: display, tex: tex(L) + '=' + tex(R), renamed, constants, givenConstants, testValues, conditions, linearCoefficients,
+    const residualExpressions = () => terms.map(([k, sign]) => [plain(markJet(k)), sign]);
+    return { ok: true, order, plain: display, tex: tex(L) + '=' + tex(R), renamed, constants, givenConstants, testValues, conditions, linearCoefficients, residualExpressions,
       initial: [], residual: (x, jet) => evaluate(x, jet, constants).residual,
       residualTerms: (x, jet) => evaluate(x, jet, constants), key };
   }

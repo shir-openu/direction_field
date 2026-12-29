@@ -20,6 +20,7 @@
 import OpenAI from 'openai';
 import { solutionSpec } from './_instructions.js';
 import { questionFor, lettersOf, orderOf } from './_question.js';
+import { formulaLimit } from './_check.js';
 
 export const MODEL = process.env.SOLUTION_MODEL || 'gpt-6.2-astra';
 export const EFFORT = process.env.SOLUTION_EFFORT || 'max';
@@ -95,8 +96,8 @@ export async function stopSolution(id) { await openai().responses.cancel(id); }
 // these itself and never evaluates them as code; this is the same rule one step earlier.
 const FORMULA_NAMES = new Set(['x', 'y', 'C', 'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'arcsin', 'arccos', 'arctan',
   'sinh', 'cosh', 'tanh', 'coth', 'asinh', 'acosh', 'atanh', 'sec', 'csc', 'cot', 'exp', 'ln', 'log', 'log10', 'sqrt', 'cbrt', 'abs', 'pi', 'e']);
-function formulaOrNull(s, letters) {
-  if (typeof s !== 'string' || !s.trim() || s.length > 600) return null;
+function formulaOrNull(s, letters, limit = 600) {
+  if (typeof s !== 'string' || !s.trim() || s.length > limit) return null;
   if (!/^[0-9A-Za-z_+\-*/^().\s]+$/.test(s)) return null;
   for (const name of s.match(/[A-Za-z_][A-Za-z_0-9]*/g) || []) {
     if (!FORMULA_NAMES.has(name) && !letters.includes(name) && !/^[eE]\d*$/.test(name)) return null;
@@ -113,10 +114,12 @@ export function tidy(solution, equation) {
     letters.push('sech', 'csch');
     const names = Array.from({ length: order }, (_, i) => 'C' + (i + 1));
     const variables = letters.concat(names);
-    solution.general_solution = { y_of_x_and_C: formulaOrNull(gs.y_of_x_and_C, variables) };
+    const limit = formulaLimit(gs.series);
+    solution.general_solution = { y_of_x_and_C: formulaOrNull(gs.y_of_x_and_C, variables, limit), series: gs.series == null ? null :
+      {about:gs.series.about, through_power:gs.series.through_power} };
     const p = solution.particular_solution;
     solution.particular_solution = p ? { latex: String(p.latex || ''),
-      y_of_x: p.how_many === 'none' && p.y_of_x !== null ? '' : formulaOrNull(p.y_of_x, variables),
+      y_of_x: p.how_many === 'none' && p.y_of_x !== null ? '' : formulaOrNull(p.y_of_x, variables, limit),
       ...(p.how_many !== undefined && { how_many:p.how_many }) } : null;
   } else solution.general_solution = {
     C_of_x_and_y: formulaOrNull(gs.C_of_x_and_y, letters),

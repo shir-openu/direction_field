@@ -4,6 +4,7 @@
 import '../solution-check.js';
 import '../equation-reader.js';
 import { cases, family, zeroEndpoints, resonantEndpoints } from './higher-cases.mjs';
+import {ordinaryAiry,legendre,frobenius,besselHalf,seriesAnswer} from './series-cases.mjs';
 
 const { compile, verify } = globalThis.DFCheck;
 let failed = 0;
@@ -172,6 +173,34 @@ v = verify(explicit((x, y) => y), sol(null, null), three, view);
 expect('no closed form -> unverified', v.status, 'unverified');
 
 const higher = (text, f, p) => verify(DFRead.read(text), family(f, p), three, view);
+for (const example of [ordinaryAiry,legendre,frobenius,besselHalf]) {
+  const ode=DFRead.read(example.equation), test=s=>verify(ode,s,[],view);
+  const good=test(seriesAnswer(example));
+  expect('correct series '+example.equation+' '+good.why,good.status,'verified');
+  expect('sample each defined side '+example.equation,good.samples,example.roots ? 3 : 6);
+  for (let basis=0;basis<2;basis++) for (let power=0;power<=example.degree;power++) {
+    const bad=test(seriesAnswer(example,{basis,power}));
+    expect('altered series coefficient '+example.equation+' C'+(basis+1)+' power '+power,bad.status,'mismatch');
+  }
+}
+const translated={...ordinaryAiry,about:2,equation:"y''+(x-2)*y=0"};
+expect('series at a nonzero ordinary point',verify(DFRead.read(translated.equation),seriesAnswer(translated),[],view).status,'verified');
+const airyIVP=seriesAnswer(ordinaryAiry);
+airyIVP.particular_solution={how_many:'one',y_of_x:'1-x^3/6+x^6/180',latex:''};
+expect('ordinary series certifies initial derivatives at its centre',verify(DFRead.read("y''+x*y=0,y(0)=1,y'(0)=0"),airyIVP,[],view).status,'verified');
+expect('a local truncated series cannot set a remote boundary value',verify(DFRead.read("y''+x*y=0,y(1)=1"),airyIVP,[],view).status,'unverified');
+function givenSeries(eq,f,N=6) {
+  const s=family(f);s.general_solution.series={about:0,through_power:N};s.has_closed_form=false;
+  return verify(DFRead.read(eq),s,[],view);
+}
+expect('two exact polynomial solutions have a rounding-zero remainder',givenSeries("y''=0",'C1+C2*x').status,'verified');
+expect('logarithmic Frobenius pair at a repeated root',givenSeries("x^2*y''+x*y'=0",'C1+C2*ln(abs(x))').status,'verified');
+expect('a lone named function is not a power series',givenSeries("y''+x*y=0",'C1*cos(x)+C2*sin(x)').status,'unverified');
+expect('independence is required for a series',givenSeries("y''=0",'C1+C2').status,'unverified');
+expect('do not pass a short series under a high truncation claim',givenSeries("y''+x*y=0",'C1*(1-x^3/6)+C2*(x-x^4/12)').status,'mismatch');
+expect('minimum supplied series degree',givenSeries("y''=0",'C1+C2*x',5).status,'unverified');
+const nonlinear='C1*(1+C2*x+(C2*x)^2+(C2*x)^3+(C2*x)^4+(C2*x)^5+(C2*x)^6)';
+expect('ordinary nonlinear residual by Taylor composition',givenSeries("y*y''-2*(y')^2=0",nonlinear).status,'verified');
 const harmonic = 'C1*cos(x)+C2*sin(x)';
 function countBoundary(eq, general, how_many, y_of_x) {
   return verify(DFRead.read(eq), {...family(general), particular_solution:{how_many,y_of_x,latex:''}}, [],view);
@@ -184,6 +213,7 @@ for (const [eq,general,count,p,rank,augmented] of [
   ["y'''=0,y(0)=0,y(0)=1",'C1+C2*x+C3*x^2','none',null,1,2],
   ["y''=-2,y(0)=0,y(2)=0",'C1+C2*x-x^2','one','2*x-x^2',2,2],
   ["y''+y=0,y(0)=0,y(pi)=0",'1e-12*C1*cos(x)+1e-14*C2*sin(x)','infinitely many','C1*sin(x)',1,1],
+  ["y''+y=0,y(0)=0,y(pi)=0",'C1*cos(x)+C2*sin(x)+sin(x)','infinitely many','C2*sin(x)',1,1],
 ]) {
   const v=countBoundary(eq,general,count,p);
   expect('boundary ranks for '+eq+' '+general,[v.status,v.howMany,v.conditionRank,v.augmentedRank].join('/'),['verified',count,rank,augmented].join('/'));
@@ -197,6 +227,12 @@ expect('a nonlinear parameterization cannot certify multiplicity',
 expect('nonlinear ODE branches cannot provide a linear uniqueness proof',
   countBoundary("(y'')^2=4,y(0)=0,y'(0)=0",'C1+C2*x+x^2','one','x^2').status,'unverified');
 expect('a claimed none still requires a literal null formula',countBoundary(resonant,harmonic,'none','0').status,'unverified');
+expect('nearly dependent data can leave rank numerically undecided',
+  countBoundary("y''=0,y(0)=0,y(0.000000000001)=0",'C1+C2*x','one','0').status,'unverified');
+expect('a tiny nonzero interval cannot be certified as duplicate data',
+  countBoundary("y''=0,y(0)=0,y(0.0000000000000001)=0",'C1+C2*x','infinitely many','C2*x').status,'unverified');
+expect('an endpoint close to pi is not snapped to a resonance',
+  countBoundary("y''+y=0,y(0)=0,y(3.141592653589794)=0",harmonic,'infinitely many','C2*sin(x)').status,'unverified');
 for (const [eq, right, wrong, p] of cases) {
   const good = higher(eq, right, p), bad = higher(eq, wrong, p);
   expect(eq + ' complete family', [good.status, good.samples, good.choices, good.wronskianAt !== null].join('/'), 'verified/12/4/true');

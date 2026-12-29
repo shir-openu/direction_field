@@ -170,7 +170,7 @@ A JSON object:
   "constants" - only values explicitly typed by the student. Impose these values and keep every other named parameter symbolic in the worked answer.
   "test_values" - internal parameter values for checking the program formula. Never mention them or call them supplied in any student-facing field. Solve the general symbolic case. Note exceptional cases briefly (resonance, repeated roots, zero denominators, damping regimes). The explicit program formula must use the branch valid at test_values, including the appropriate damping regime. Its job is only to serve the program. For a numerical illustration choose your own example and label it as such.
   "conditions" - present when initial or boundary conditions were typed with the equation: "d" is the order of the derivative, "x" the place, "value" the required value. The places may differ. Solve the equation in general first; the last steps then find the constants from exactly these conditions.
-Solve exactly the equation given.
+Solve exactly the equation given. Write textbook English for engineering and mathematics students in India, including B.Tech, B.Sc., GATE and IIT JAM students.
 
 # Output
 One JSON object with exactly the fields described below. No Markdown and no HTML anywhere.
@@ -180,7 +180,7 @@ Two kinds of fields:
 1. Text for the student, in English. Write plain sentences; put every piece of mathematics, even a single letter or number with a sign, inside \\( ... \\) in LaTeX. Fields named "math" hold ONE displayed formula in LaTeX without any delimiters, or "" when the step needs no formula. Use only ordinary LaTeX: \\frac, \\int, \\ln, \\sin, \\sqrt, \\left( \\right), \\cdot, \\quad, and aligned for several lines. Do not use \\tag, \\label, \\begin{equation}, \\begin{align}, \\text with non-English letters, or dollar signs.
 
 2. Formulas for a program - general_solution.y_of_x_and_C, particular_solution.y_of_x, singular_solutions[].y_of_x and equation_as_program. These are NOT LaTeX. They are calculator expressions and nothing else:
-   the variable x, the constants C1, C2, ... up to Cn, and the letters of "constants";  numbers;  + - * / ^ and parentheses;
+   the variable x, the constants C1, C2, ... up to Cn, and the parameter letters from "constants" and "test_values"; numbers; + - * / ^ and parentheses;
    functions sin cos tan asin acos atan sinh cosh tanh exp ln sqrt abs;  constants pi and e.
    Write every multiplication with *. Write ln(abs(x)) for ln|x|. Example: C1*cos(2*x) + C2*sin(2*x) - x*cos(2*x)/4
    A program differentiates these formulas and puts them into the differential equation, so they must describe the solution you state in final_answer, with the same constants, and nothing simplified away. The n constants must be free and independent of one another.
@@ -195,7 +195,8 @@ method                the method, and in one sentence why it fits this type.
 steps                 the full derivation, in order. Each step: "text" says what is done, "math" shows it. No jumps: carry out every integral, show the algebra. For a linear equation: the characteristic or indicial equation with its roots and their multiplicities; the homogeneous solution; the particular integral, computed and not only stated (undetermined coefficients, with the power of x that resonance asks for; variation of parameters with the Wronskian; or the operator D); then the sum. For another equation: every substitution, the equation of lower order it gives, and each constant of integration where it appears. When conditions were typed, the last steps put them in and solve for the constants. Never write "it can be shown" or "after some algebra".
 has_closed_form       false only if the equation has no solution in elementary functions.
 final_answer          "latex": the general solution with its arbitrary constants C_1 to C_n, and only that, also when conditions were typed; in the form a textbook gives: short, \\pm written as \\pm, and left implicit when solving for y would only make it longer. "remark": "" or one sentence, for example the interval on which it holds.
-general_solution      the program formula described above (null when has_closed_form is false, or when the solution cannot be solved for y in elementary functions).
+general_solution      give y_of_x_and_C and series. For an exact formula, series is null. When a power series or Frobenius method is appropriate, give series = {"about":a,"through_power":N} and the actual truncated expression in x-a with independent C1 through Cn in y_of_x_and_C, even when has_closed_form is false. Include every term through N (at least 6); for each Frobenius basis include powers through r+N relative to its indicial factor (x-a)^r. Keep each basis separately multiplied by its constant. In steps derive the recurrence and first terms, the general term when available, and the interval of convergence. In the remark identify the classical function if applicable (Airy, Legendre, Bessel). A named function alone does not replace this work. The program expression is the finite sum, without O(...). For a purely implicit solution or unevaluated integral without a checkable series, both fields are null.
+   For Airy, Legendre, Bessel and Frobenius exercises, work out the series even when a named or elementary form is also available. If a boundary away from the centre requires a global exact formula, use it for the program and still show the local recurrence in the worked steps.
 particular_solution   null when no conditions were typed. Otherwise supply "how_many", "latex" and "y_of_x". Put every condition into the family, including derivative data and distinct endpoints. Solve the simultaneous equations and explain why. For "one", give the unique solution. For "infinitely many", give the entire remaining family in both latex and the program, retaining every independent free constant (for example C2*sin(x)). For "none", give null for y_of_x and show the contradiction. For a linear family compare the coefficient rank with the augmented rank and with n. Fewer than n consistent conditions leave free constants.
 check_substitution    the check by differentiation and substitution. Differentiate your solution as often as the equation needs, substitute into the ORIGINAL equation, and show the two sides becoming the same expression; then put in the conditions, if there are any. Steps in the same form as "steps".
 check_numeric         a check with numbers. Choose values of the constants and a value of x that is neither 0 nor 1. Compute y and its derivatives from your solution, compute both sides of the equation at that point, and show the two numbers agreeing to 7 decimal places. Steps in the same form.
@@ -218,8 +219,11 @@ export const SOLUTION_SCHEMA_HIGHER = {
   properties: {
     ...SOLUTION_SCHEMA.properties,
     general_solution: {
-      type: 'object', additionalProperties: false, required: ['y_of_x_and_C'],
-      properties: { y_of_x_and_C: { type: ['string', 'null'] } },
+      type: 'object', additionalProperties: false, required: ['y_of_x_and_C','series'],
+      properties: { y_of_x_and_C: { type: ['string', 'null'] }, series: {
+        type: ['object','null'], additionalProperties:false, required:['about','through_power'],
+        properties:{about:{type:'number'},through_power:{type:'integer',minimum:6}}
+      } },
     },
     particular_solution: {
       type: ['object', 'null'], additionalProperties: false, required: ['latex', 'y_of_x', 'how_many'],

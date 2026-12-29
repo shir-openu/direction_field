@@ -15,6 +15,7 @@ const { read } = globalThis.DFRead;
 const { verify, MORE_POINTS, OTHER_POINTS } = globalThis.DFCheck;
 
 export const readEquation = read;
+export const { formulaLimit } = globalThis.DFCheck;
 
 // y' = f(x,y) as { slope(x,y), residual(x,y,m), constants }, or null when it cannot be read.
 export function readOde(equation) {
@@ -72,6 +73,7 @@ export function checkOnServer(equation, solution, points) {
     return { order: ode.order, status: v.status, why: note + v.why, right: v.samples, wrong: v.status === 'mismatch' ? 1 : 0,
       choices: v.choices, wronskianAt: v.wronskianAt, conditionsChecked: v.conditionsChecked,
       ...(v.howMany && {howMany:v.howMany, conditionRank:v.conditionRank, augmentedRank:v.augmentedRank}),
+      ...(v.series && {series:v.series}),
       ...(v.x !== undefined && { x: v.x }) };
   }
   try {
