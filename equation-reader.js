@@ -11,6 +11,7 @@
      LaTeX                        \frac{y}{x}  \sqrt{1-y^2}  e^{-x}  \cos x  \left( \right)
      signs from other keyboards   minus, dot, times, superscripts, root, pi, curly primes
      initial conditions           y' = x + y, y(0) = 1      (kept apart: they are not the equation)
+     from phones and textbooks    y" + y = 0   y_2 + y = 0   y^iv = y   y'' = x with y(0) = 1
      other letters                z' = 2tz   dP/dt = P(1 - P)   x' = x + t    (drawn as y and x)
      constants                    y' = ay - by^2, a = 2      (a letter without a value counts as 1)
      capitals and indices         dT/dt = -k(T - T_0)   dP/dt = kP(1 - P/K)   T0 is T_0
@@ -1013,13 +1014,28 @@
       residualTerms: (x, jet) => evaluate(x, jet, constants), key };
   }
 
-  function read(text) {
+  // Typed otherwise, meant the same. y" is y'' (one key on a phone). y_2 and y with a small 2 are
+  // y'' in many Indian textbooks: only in an equation where no derivative is written in another
+  // way. y^iv is the fourth one. "and", "with", "where" lead to a condition.
+  function asTyped(input) {
+    let s = String(input == null ? '' : input).replace(/["\u201c\u201d]/g, "''")
+      .replace(/([A-Za-z])\s*\^\s*(?:iv\b|\{\s*\(?\s*iv\s*\)?\s*\}|\(\s*iv\s*\))/gi, "$1''''")
+      .replace(/[\s,;]+(?:and|with|where|given(?:\s+that)?|when|if|such\s+that|subject\s+to)\s+(?=[A-Za-z][^=,;]*=)/gi, ', ');
+    if (s.includes('=') && !/['\u2019\u2032-\u2034\u2057D]|\\d?dot|\\prime|d\s*\^?\s*[({]?\s*\d*\s*[)}]?\s*[A-Za-z]\s*[}/]/.test(s)) {
+      s = s.replace(/y\s*(?:_\s*(?:\{\s*([1-8])\s*\}|([1-8]))|([\u2081-\u2088]))(?!\d)/g,
+        (_, m, n, small) => 'y' + "'".repeat(+(m || n || small.charCodeAt(0) - 0x2080)));
+    }
+    return s;
+  }
+
+  function read(typed) {
+    const text = asTyped(typed);
     const detected = { order: 1 };
     try { return readHigher(text, detected) || build(text); }
     catch (e) {
       // Somebody else may be able to read what this program cannot - but only if it is an
       // equation: with an = or with a derivative in it.
-      var equation = /=|['\u2019\u2032]|\bd\s?[a-zA-Z]\b|\\dot|\\prime/.test(String(text));
+      var equation = /=|['\u2019\u2032]|\bd\s?[a-zA-Z]\b|\\dot|\\prime/.test(String(typed));
       return { ok: false, error: e && e.reader ? e.message : 'I cannot read this equation.',
         unknown: equation && (!e || !e.reader || !!e.unknown), ...(detected.order > 1 && { order: detected.order }) };
     }

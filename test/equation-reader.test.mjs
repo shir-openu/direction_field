@@ -120,6 +120,22 @@ for (const [input] of cases) {
     check('higher-order display round trip: ' + display, other.ok && other.key() === r.key(), show(other));
   }
 }
+// The ways phones and Indian textbooks write it.
+for (const [typed, meant] of [
+  ['y" + 4y = sin 2x', "y''+4y=sin(2x)"], ['y\u201d + 4y = sin 2x', "y''+4y=sin(2x)"], ['x^2 y" - 2x y\' + 2y = x^3', "x^2 y''-2x y'+2y=x^3"],
+  ['y_2 - 3y_1 + 2y = e^x', "y''-3y'+2y=e^x"], ['x^2y_{2} + xy_{1} + y = 0', "x^2 y''+x y'+y=0"], ['y\u2082 + 9y = 0', "y''+9y=0"], ['y_1 = x + y', "y'=x+y"],
+  ['y^iv - 16y = 0', "y''''-16y=0"], ['y^(iv) - 16y = 0', "y''''-16y=0"], ['y^{(iv)} - 16y = 0', "y''''-16y=0"],
+]) {
+  const r = read(typed);
+  check('typed ' + typed.replace(/[^\x00-\x7f]/g, '?') + '  is  ' + meant, r.ok && r.key() === read(meant).key(), show(r));
+}
+for (const typed of ["y''+2y'+5y=0 , y(0)=1 and y'(0)=0", "y''+2y'+5y=0 with y(0) = 1, y'(0) = 0", "y''+2y'+5y=0, given that y(0)=1 and y'(0)=0", "y''+2y'+5y=0 where y(0)=1; y'(0)=0"]) {
+  const r = read(typed);
+  check('conditions behind a word: ' + typed, r.ok && JSON.stringify(r.conditions) === JSON.stringify(read("y''+2y'+5y=0, y(0)=1, y'(0)=0").conditions), show(r));
+}
+{ const r = read("y' = x + y with y(0) = 1"); check('a condition behind a word, first order', r.ok && String(r.initial) === '0,1', show(r)); }
+{ const r = read("y' = y_1*x"); check('an index beside a written derivative stays a constant', r.ok && Object.keys(r.constants).length === 1, show(r)); }
+
 const oscillator = read("y''+4y=0");
 check('a change in residual units keeps the equation key', read("1e-15*(y''+4y)=0").key() === oscillator.key(), '');
 check('a vanishing leading coefficient has its own key', read("x*(y''+4y)=0").key() !== oscillator.key(), '');

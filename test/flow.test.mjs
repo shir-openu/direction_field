@@ -364,7 +364,7 @@ astraHandsIn(r.body.id, { ...highGood, general_solution: family(wrongFormula).ge
 const review = await get(r.body.id);
 const spec = calls('POST', '/v1/agents').at(-1).body;
 expect('higher-order reviewer receives separate instructions and submission schema',
-  [review.stage, spec.system.startsWith('DRAFT 2026-12-29'), spec.tools[0].input_schema.required.includes('particular_solution')], ['claude_checks', true, true]);
+  [review.stage, spec.system.includes('ordinary differential equation of order n'), spec.tools[0].input_schema.required.includes('particular_solution')], ['claude_checks', true, true]);
 claudeHandsIn(review.id.split('~')[1], 'submit_solution', highGood);
 expect('corrected higher-order result survives the reviewer path', (await get(review.id)).by, 'claude');
 r = await ask(highEq, '7.0.0.3');

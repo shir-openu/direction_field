@@ -65,7 +65,7 @@ function nameOf(r) {
     // and the same derivative data. Never fall back to an unconstrained family.
     const params = Object.entries(r.constants).sort(([a], [b]) => a.localeCompare(b));
     const data = r.conditions.map(c => [c.d, c.x, c.value]).sort((a,b) => a[0]-b[0] || a[1]-b[1] || a[2]-b[2]);
-    const exact = key + '~' + params.map(pair => pair.join('_')).join('__') + '~' + data.map(row => row.join('_')).join('__');
+    const exact = key + '~' + (params.map(pair => pair.join('_')).join('__') + '~' + data.map(row => row.join('_')).join('__')).replace(/[^0-9a-z_.~\-]/gi, '');
     return { general: exact, exact };
   }
   const at = r.initial.map((p) => p.map((v) => Number(v.toPrecision(9))).join('_')).join('__');
