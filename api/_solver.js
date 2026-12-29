@@ -3,7 +3,7 @@
 // Model: OpenAI gpt-6.2-astra at reasoning effort "max". Both are environment settings, so
 // changing them is a change in Vercel and a redeploy, not a change of code:
 //   SOLUTION_MODEL               default gpt-6.2-astra
-//   SOLUTION_EFFORT              default max
+//   SOLUTION_EFFORT              default max; in Vercel: medium, since 2026-12-29
 //   SOLUTION_MAX_OUTPUT_TOKENS   default 40000 - the ceiling on what one solution may cost
 //   OPENAI_API_KEY               the key. It lives in Vercel only and never ships in the page
 //                                or in the phone app.

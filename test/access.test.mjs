@@ -101,7 +101,7 @@ process.env.SOLUTION_ACCESS = 'free';
 process.env.VERCEL_ENV = 'production';
 expect('the live server does not know SOLUTION_ACCESS=free at all', (await info()).access, 'paid');
 delete process.env.VERCEL_ENV;
-expect('SOLUTION_ACCESS=free, for tests on a developer\'s computer', await info(), { access: 'free', price: '' });
+expect('SOLUTION_ACCESS=free, for tests on a developer\'s computer', await info(), { access: 'free', price: '', daily: 10 });
 let r = await ask({ equation: "dy/dx=2x y" });
 expect('an exercise of the collection comes back at once, however it is typed', [r.status, r.body.status, r.body.by, r.body.solution.notes, starts()], [200, 'done', 'collection', 'from the collection', 0]);
 r = await ask({ equation: "y' = 2xy, y(0) = 3" });

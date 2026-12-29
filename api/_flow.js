@@ -1,7 +1,9 @@
 // Who works on a solution, and in which order.
 //
-// Astra is the default. A hard exercise, a lack of confidence, or any other reason for a
-// check: Astra asks Claude. When Astra cannot work - no tokens left, or it does
+// Astra is the default, and quick (SOLUTION_EFFORT=medium in Vercel since 2026-12-29: 16 of 16
+// exercises right, about 8 cents and half a minute each; at max it was 60 cents and minutes).
+// When the numbers do not confirm its solution, or it is not certain, Claude is asked, at max. A
+// hard exercise alone is a reason only with SECOND_OPINION_WHEN_HARD=on. When Astra cannot work - no tokens left, or it does
 // not answer - Claude takes over at once. Both together never pass the day's ceiling.
 //
 //   begin(question, who)   -> { id, stage }  or  { refused: 'ip' | 'all' | 'money' | 'closed' | 'tried' }
@@ -147,7 +149,7 @@ function doubt(solution, check) {
   const why = [];
   if (check.status !== 'verified') why.push(check.why || 'The numeric check did not confirm the solution.');
   if (self.confidence && self.confidence !== 'high') why.push('Its author is not certain of it.' + (self.reason ? ' ' + self.reason : ''));
-  else if (self.hard) why.push('It is not a routine exercise.' + (self.reason ? ' ' + self.reason : ''));
+  else if (self.hard && process.env.SECOND_OPINION_WHEN_HARD === 'on') why.push('It is not a routine exercise.' + (self.reason ? ' ' + self.reason : ''));
   return why.join(' ').slice(0, 1500);
 }
 

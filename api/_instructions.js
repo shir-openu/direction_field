@@ -37,7 +37,8 @@ Two kinds of fields:
    variables x, y, C, and the letters of "constants";  numbers;  + - * / ^ and parentheses;
    functions sin cos tan asin acos atan sinh cosh tanh exp ln sqrt abs;  constants pi and e.
    Write every multiplication with *. Write ln(abs(x)) for ln|x|. Example: C*exp(x^2) - x^2 - 1
-   A program integrates the differential equation numerically and compares it with these formulas, so they must be exactly the solution you state in final_answer - same constant C, nothing simplified away.
+   A program integrates the differential equation numerically and compares it with these formulas, so they must describe the solution you state in final_answer, with the same constant C and nothing simplified away.
+   They serve the program only and never shape final_answer: where one formula cannot hold the whole family - a plus-minus sign, several branches, several slopes at one point - give the formulas of one branch, or C_of_x_and_y alone and null for y_of_x_and_C. Never press a sign or the choice of a branch into C: no C/|C|, no ln|C| where C will do.
    - C_of_x_and_y: the general solution solved for its constant - an expression in x and y that keeps the same value along every solution curve. For y = C e^{x^2} - x^2 - 1 it is (y + x^2 + 1)*exp(-x^2). For an implicit general solution F(x,y) = C it is F itself. Give it whenever a closed form exists.
    - y_of_x_and_C: the general solution solved for y, or null when it cannot be solved for y in elementary functions.
    - singular_solutions[].y_of_x: the singular solution as a function of x alone, or null if it cannot be written so.
@@ -50,7 +51,7 @@ classification        order, linear or not, and the standard type (separable, li
 method                the method, and in one sentence why it fits this type.
 steps                 the full derivation, in order. Each step: "text" says what is done, "math" shows it. No jumps: carry out every integral, show the algebra. Never write "it can be shown" or "after some algebra".
 has_closed_form       false only if the equation has no solution in elementary functions.
-final_answer          "latex": the general solution with its arbitrary constant C. "remark": "" or one sentence, for example the interval on which it holds.
+final_answer          "latex": the general solution with its arbitrary constant C, in the form a textbook gives: short, \\pm written as \\pm, and left implicit when solving for y would only make it longer. "remark": "" or one sentence, for example the interval on which it holds.
 general_solution      the two program formulas described above (null, null when has_closed_form is false).
 check_substitution    the check by differentiation and substitution. Differentiate your solution (implicitly, if it is implicit), substitute into the ORIGINAL equation, and show the two sides becoming the same expression. Steps in the same form as "steps".
 check_numeric         a check with numbers. Choose a value of C and a value of x that is neither 0 nor 1. Compute y, compute y' from your solution, compute the other side of the equation at that point, and show the two numbers agreeing to 7 decimal places. Steps in the same form.

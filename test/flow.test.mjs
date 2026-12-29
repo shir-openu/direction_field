@@ -194,6 +194,7 @@ expect('   no price goes to the student', JSON.stringify(r).includes('cost'), fa
 expect('   asked again: the same answer', (await get('resp_0001')).status, 'done');
 
 /* =================================================================== 3. reasons to ask Claude */
+process.env.SECOND_OPINION_WHEN_HARD = 'on';
 async function toClaude(name, solution, ip) {
   const s = await ask('y', ip, [[0, 1]]);
   astraHandsIn(s.body.id, solution);
@@ -236,6 +237,14 @@ id = await toClaude('a hard exercise that the numbers confirm', HARD, '1.0.0.51'
 claudeHandsIn(id.split('~')[1], null, 'budget_reached');
 r = await get(id);
 expect('   but a solution that the numbers confirm is given, and it is said that the second opinion is missing', [r.status, r.by, r.second], ['done', 'astra', { result: 'missing' }]);
+
+process.env.SECOND_OPINION_WHEN_HARD = '';
+r = await ask('y', '1.0.0.52', [[0, 1]]);
+const easy = claude.n;
+astraHandsIn(r.body.id, HARD);
+r = await get(r.body.id);
+expect('a hard exercise, but the numbers confirm it and its author is certain: given at once', [r.status, r.by, r.second, claude.n - easy], ['done', 'astra', null, 0]);
+process.env.SECOND_OPINION_WHEN_HARD = 'on';
 
 /* =================================================================== 4. Claude takes over */
 openai.mode = 'no tokens';
@@ -333,7 +342,7 @@ const [perIp, all, dollars, burst, settings] = await Promise.all([
   child('burst', { SOLUTION_DAILY_LIMIT: '4' }),
   child('settings', { SOLUTION_MODEL: 'gpt-6.3-astra', SOLUTION_EFFORT: 'high', SOLUTION_MAX_OUTPUT_TOKENS: '9000', CLAUDE_MODEL: 'claude-opus-5-6', CLAUDE_EFFORT: 'xhigh', CLAUDE_MAX_USD: '1.5' }),
 ]);
-expect('one address: three a day, then come back tomorrow', [perIp.started, perIp.solutions, perIp.codes?.map((c) => c.slice(0, 3)), /You have already had your 3 free solutions/.test(perIp.codes?.[3])], [3, 3, ['202', '202', '202', '429', '429', '429'], true]);
+expect('one address: three a day, then come back tomorrow', [perIp.started, perIp.solutions, perIp.codes?.map((c) => c.slice(0, 3)), /From your internet connection 3 solutions/.test(perIp.codes?.[3])], [3, 3, ['202', '202', '202', '429', '429', '429'], true]);
 expect('everybody together: SOLUTION_DAILY_LIMIT', [all.started, all.codes?.map((c) => c.slice(0, 3)), /have been given out/.test(all.codes?.[2])], [2, ['202', '202', '429', '429', '429', '429'], true]);
 expect('the ceiling in dollars holds BEFORE the money is spent: $5 allows three at $1.64', [dollars.started, dollars.total, dollars.codes?.map((c) => c.slice(0, 3))], [3, 4.92, ['202', '202', '202', '429', '429', '429']]);
 expect('twelve at the same moment with four allowed: four are given, the others are stopped', [burst.given, burst.refused, burst.other, burst.solutions, burst.started - burst.cancelled], [4, 8, [], 4, 4]);

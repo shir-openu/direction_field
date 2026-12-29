@@ -179,7 +179,11 @@ behaviour.refuseMax = false;
 for (let i = 1; i <= 3; i++) r = await call(handler, { body: { equation: 'y' }, headers: from('2.2.2.2') });
 expect('one address: the third solution of the day is given', r.status, 202);
 r = await call(handler, { body: { equation: 'y' }, headers: from('2.2.2.2') });
-expect('   the fourth is not (429), and nothing is sent to the model', [r.status, /your 3 free solutions for today/.test(r.body.error), creates().length], [429, true, n0 + 2 + 3]);
+expect('   the fourth is not (429), and nothing is sent to the model', [r.status, /From your internet connection 3 solutions/.test(r.body.error), creates().length], [429, true, n0 + 2 + 3]);
+r = await call(handler, { body: { equation: 'y', today: 10 }, headers: from('2.2.2.9') });
+expect('one phone: after ten solutions the eleventh is not given, whatever its address', [r.status, /your 10 free solutions for today/.test(r.body.error), creates().length], [429, true, n0 + 2 + 3]);
+r = await call(handler, { method: 'GET', query: { info: '1' } });
+expect('   and the page is told how many there are a day', r.body, { access: 'free', price: '', daily: 10 });
 r = await call(handler, { body: { equation: 'y' }, headers: from('2.2.2.3') });
 expect('   another address is still served', r.status, 202);
 

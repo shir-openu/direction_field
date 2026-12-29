@@ -687,6 +687,27 @@ cases.push(async () => {
   }
 });
 
+// ---------------------------------------------------------------- 24. so many free solutions a day for each phone, counted by the phone
+cases.push(async () => {
+  const day = new Date().toDateString(), daily = { access: 'free', price: '', daily: 10 };
+  const counted = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('df.fullSolution.today')));
+  const open = (more) => openPage({ fixture: 'fixture_linear_tan.json', app: true, query: APP_QUERY, viewport: phone, offer: daily, ...more });
+  let { page, calls } = await open({});
+  await page.waitForSelector('#solutionClock', { timeout: 10000 });
+  expect('24 the first solution of the day', [calls.body.today, await counted(page), (await read(page)).text], (v) => v[0] === 0 && v[1].n === 1 && /Free solutions today: 1 of 10/.test(v[2]) && /usually takes about half a minute/.test(v[2]));
+  await page.close();
+  ({ page, calls } = await open({ kept: { 'df.fullSolution.today': { day, n: 3, last: 'resp_old' } }, answer: (m, c) => m === 'GET' && c.get > 1 ? { status: 200, body: { status: 'failed', error: 'None passed the check.' } } : null }));
+  await page.waitForSelector('#solutionClock', { timeout: 10000 });
+  expect('24 the fourth: the API is told that three were started', [calls.body.today, (await counted(page)).n], (v) => v.join() === '3,4');
+  await page.waitForFunction(() => /None passed the check/.test(document.getElementById('solutionBox').innerText), { timeout: 20000 });
+  expect('24 it came to nothing: it is not counted', (await counted(page)).n, 3);
+  await page.close();
+  ({ page, calls } = await open({ kept: { 'df.fullSolution.today': { day: 'Mon Jan 05 2026', n: 10, last: 'resp_old' } } }));
+  await page.waitForSelector('#solutionClock', { timeout: 10000 });
+  expect('24 on another day the count begins again', [calls.body.today, (await counted(page)).n], (v) => v.join() === '0,1');
+  await page.close();
+});
+
 const ONLY = Number(process.env.CASE) || 0;        // CASE=12: that one alone
 await Promise.all(cases.map((run, i) => (ONLY && ONLY !== i + 1 ? Promise.resolve() : run()).catch((e) => { failed++; console.log('FAIL case ' + (i + 1) + ' stopped: ' + e.message); })));
 

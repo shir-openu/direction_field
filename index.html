@@ -2051,6 +2051,7 @@
     // Kept on this device only: the id of the solution on its way, and the last solution.
     const STORE_JOB = 'df.fullSolution.job', STORE_LAST = 'df.fullSolution.last';
     const STORE_KEY = 'df.fullSolution.key';      // the last licence key: { key, equation, good: it was not used up }
+    const STORE_TODAY = 'df.fullSolution.today';  // the free solutions this phone started today: { day, n, last: the id of the last one }
     const JOB_LIFE = 30 * 60 * 1000, LAST_LIFE = 24 * 60 * 60 * 1000;
     function stored(key) { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; } }
     function store(key, value) {
@@ -2134,6 +2135,14 @@
           el('g', { 'clip-path': 'url(#solGlassBottom)' }, el('rect', { class: 'sand lower', x: 8, y: 58, width: 32, height: 20 })),
           el('path', { class: 'caps', d: 'M7 5 H41 M7 59 H41' })));
     }
+    function startedToday() {
+      const day = new Date().toDateString(), t = stored(STORE_TODAY);
+      return t && t.day === day && t.n >= 0 ? t : { day, n: 0, last: '' };
+    }
+    function countToday(id, by) {
+      const t = startedToday();
+      if (by > 0 ? t.last !== id : t.last === id) store(STORE_TODAY, { day: t.day, n: Math.max(0, t.n + by), last: by > 0 ? id : '' });
+    }
     function showWorking() {
       const root = openDialog(offer.access === 'free' ? 'Your free solution is on its way' : 'Your solution is on its way', false);
       const row = node('div', 'sol-wait'), words = node('div');
@@ -2142,9 +2151,10 @@
       words.appendChild(clock); words.appendChild(now);
       row.appendChild(hourglass()); row.appendChild(words);
       root.appendChild(row);
-      root.appendChild(node('p', '', 'This can take several minutes. The whole exercise is solved step by step and then checked, and that needs time. You have not been forgotten: as long as the hourglass runs, the AI is working on your solution.'));
+      root.appendChild(node('p', '', 'This usually takes about half a minute; a hard exercise can take several minutes. The whole exercise is solved step by step and then checked. You have not been forgotten: as long as the hourglass runs, the AI is working on your solution.'));
       root.appendChild(node('p', '', inApp ? 'You can go back to the drawing and go on working. The app tells you when the solution is ready.' : 'You can close this window and go on working. The solution opens by itself when it is ready.'));
       root.appendChild(node('p', 'sol-small', 'Your equation:  ' + solving.equation));
+      if (!solving.paid && offer.daily) root.appendChild(node('p', 'sol-small', 'Free solutions today: ' + Math.max(1, startedToday().n) + ' of ' + offer.daily));
       tick();
     }
     function stopSolving() {
@@ -2159,6 +2169,7 @@
     // losing touch with work that may well go on.
     function fail(message, cameToNothing) {
       const paid = solving && solving.paid;
+      if (cameToNothing && solving && !paid) countToday(solving.first, -1);      // no solution: it is not counted
       stopSolving();
       tellApp('failed');
       if (cameToNothing) openDialog(paid ? 'No solution, and no charge' : 'No solution this time', true).appendChild(node('p', '', message));
@@ -2215,7 +2226,7 @@
       job.timer = setTimeout(poll, Date.now() - job.started < 60000 ? 3000 : 5000);
     }
     function wait(id, equation, ode, started, firstPoll, stage, paid) {
-      solving = { id, equation, ode, started, stage, paid: !!paid, misses: 0 };
+      solving = { id, first: id, equation, ode, started, stage, paid: !!paid, misses: 0 };
       store(STORE_JOB, { id, equation, started, stage, paid: !!paid });
       fullSolutionBtn.classList.add('busy');
       clearInterval(solvingClock);
@@ -2234,6 +2245,7 @@
     // Starts a solution. Returns 'pay' when the API wants a licence key first.
     async function startSolution(equation, ode, licenceKey) {
       const body = { equation, points: currentPoints() };
+      if (!licenceKey) body.today = startedToday().n;
       if (licenceKey) body.licenceKey = licenceKey;
       const r = await fetch(`${API_BASE}/api/full-solution`, {
         method: 'POST',
@@ -2245,6 +2257,7 @@
       // An exercise of the collection, or an equation that was solved before.
       if (r.ok && data.status === 'done' && data.solution) { arrived(equation, ode, data); return 'done'; }
       if (!r.ok || !data.id) throw Object.assign(new Error(data.error || 'A solution could not be started. Please try again.'), { title: r.status === 429 ? 'No more free solutions today' : r.status === 409 && !licenceKey ? 'No solution this time' : '' });
+      if (!licenceKey) countToday(data.id, 1);
       wait(data.id, equation, ode, Date.now(), 3000, data.stage, !!licenceKey);
       showWorking();
       return 'started';
@@ -2267,7 +2280,7 @@
     })();
 
     const asked = fetch(`${API_BASE}/api/full-solution?info=1`, { headers: appHeaders }).then((r) => r.json()).then((d) => {
-      if (d && (d.access === 'free' || d.access === 'paid')) { offer = { access: d.access, price: String(d.price || '') }; showOffer(); }
+      if (d && (d.access === 'free' || d.access === 'paid')) { offer = { access: d.access, price: String(d.price || ''), daily: Number(d.daily) || 0 }; showOffer(); }
       return offer.access;
     }).catch(() => '' /* the button stays as it is */);
 
@@ -2282,7 +2295,7 @@
       root.appendChild(its);
       root.appendChild(node('p', '', 'You get the whole exercise worked out: every step, the final answer, the check by substitution, a numeric check, singular solutions, domain, existence and uniqueness.'));
       root.appendChild(node('div', 'sol-verdict ok', 'You pay only for a solution that has been checked. If the AI cannot solve your equation, your key is not used up: it is good for any other equation.'));
-      root.appendChild(node('p', '', shop.ready ? 'This solution is ready: it opens as soon as you enter your key.' : 'After you enter your key the AI solves and checks your equation. This can take several minutes, and the solution opens here by itself.'));
+      root.appendChild(node('p', '', shop.ready ? 'This solution is ready: it opens as soon as you enter your key.' : 'After you enter your key the AI solves and checks your equation. This usually takes about half a minute, for a hard exercise several minutes, and the solution opens here by itself.'));
 
       root.appendChild(node('div', 'pay-step', '1.  Pay'));
       const pay = node('a', '', 'Pay' + (price ? ' ' + price : '') + ' on Gumroad');
