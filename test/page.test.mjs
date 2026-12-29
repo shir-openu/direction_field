@@ -867,15 +867,19 @@ cases.push(async () => {
   } });
   await page.evaluate(() => Object.defineProperty(navigator,'onLine',{configurable:true,value:false}));
   await page.click('#fullSolutionBtn');
-  const waitStart = () => page.waitForFunction(text => document.querySelector('#solutionBox').innerText.includes(text), {}, offlineStart);
+  const waitStart = () => page.waitForFunction(text => document.querySelector('#solutionPanel').classList.contains('open') &&
+    document.querySelector('#solutionBox').innerText.includes(text), {}, offlineStart);
   await waitStart();
   expect('28 an offline press sends nothing and counts nothing', [calls.post, await dailyCount(page)], v => v.join() === '0,0');
   await page.click('#solutionClose');
+  await page.waitForFunction(()=>!document.querySelector('#solutionPanel').classList.contains('open'));
   await page.evaluate(() => { delete navigator.onLine; });
-  await page.click('#fullSolutionBtn');
+  await Promise.all([page.waitForRequest(req=>req.method()==='POST' && req.url().endsWith('/api/full-solution')),
+    page.click('#fullSolutionBtn')]);
   await waitStart();
   expect('28 the start reached the service but the lost reply counts nothing', [assignments.size, calls.post, await dailyCount(page)], v => v.join() === '1,1,0');
   await page.click('#solutionClose');
+  await page.waitForFunction(()=>!document.querySelector('#solutionPanel').classList.contains('open'));
   await page.click('#fullSolutionBtn');
   await page.waitForSelector('#solutionClock');
   expect('28 the next press joins that assignment and counts it once', [(await savedJob(page)).id, assignments.size, await dailyCount(page)], v => v.join() === 'resp_delivered,1,1');
@@ -980,6 +984,23 @@ cases.push(async () => {
   expect('32 build 26 receives its supported higher-order equation with no graph point',JSON.parse(messages.find(s=>s.startsWith('exercise ')).slice(9)),v=>v.eq===candidates[0].eq && v.at===null);
   expect('32 the exercise opens by collection ID and credits the AI',[(await read(page)).foot,calls.body,calls.post,await dailyCount(page)],([foot,body,post,count])=>foot.includes('Solved by the AI and checked by calculation') && !foot.includes('Shir Sivroni') && body.exercise==='h001' && post===1 && count===0);
   expect('32 higher-order list has no page errors',errors.length,0);
+  await page.close();
+});
+
+cases.push(async () => {
+  const higher=LIST.filter(it=>it.order>1);
+  if (!higher.length) return;
+  const {page,calls,errors}=await openPage({...trial,query:'?app=1&list=1#DF-Test',
+    viewport:{...phone,width:360,height:800,deviceScaleFactor:1}});
+  await page.waitForSelector('.ex-section .ex-row');
+  await page.evaluate(()=>document.fonts.ready);
+  const seen=await listed(page);
+  expect('33 the actual bundled index typesets each approved row', [seen.all,seen.math,seen.bad],v=>v.join()===[LIST.length,LIST.length,0].join());
+  await page.screenshot({path:path.join(SHOTS,'order_07_approved_first_360.png')});
+  expect('33 the higher-order filter contains precisely the bundled rows',await searchFor(page,'Second order'),higher.length);
+  await page.screenshot({path:path.join(SHOTS,'order_07_approved_higher_360.png')});
+  expect('33 the actual phone list has no clipped visible formulas, no script errors and no solver request',
+    [await page.$$eval('.ex-row:not([hidden]) .ex-math',nodes=>nodes.filter(n=>n.scrollWidth-n.clientWidth>1).length),errors.length,calls.post],v=>v.join()==='0,0,0');
   await page.close();
 });
 
