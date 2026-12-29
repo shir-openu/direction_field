@@ -26,7 +26,7 @@ export async function buildFirstOrder(oldFile, authoredFile, output) {
   if(expected.some(id=>used.has(id))) throw Error('An r3 ID already belongs to the base.');
   if(JSON.stringify(additions.map(r=>r.id))!==JSON.stringify(expected)) throw Error('Missing, duplicate or unordered r3 IDs.');
   const rows=[],items=[];
-  for (const {id,eq,draw,kinds,solution,by,model,effort} of additions) {
+  for (const {id,eq,draw,kinds,solution,by,model,effort,tex:short} of additions) {
     const ode=readEquation(eq), native=draw || eq.split(',')[0], field=readEquation(native);
     if(!ode.ok || ode.order!==1 || !ode.key() || Object.keys(ode.constants).length ||
        !field.ok || field.order!==1 || field.initial.length || Object.keys(field.constants).length ||
@@ -38,7 +38,7 @@ export async function buildFirstOrder(oldFile, authoredFile, output) {
     if(originalAI && (!['astra','claude'].includes(by) || !model || !effort)) throw Error(id+' has no author metadata.');
     rows.push({id,equation:eq,key,...(originalAI && {by,model,effort,second:null}),solution});
     const cond=ode.initial.map(([x,y])=>'y('+x+')='+y).join(',\\;');
-    const tex=solution.equation_latex.replace(/,\\quad y\(-?\d+\)=.*$/,'');
+    const tex=short || solution.equation_latex.replace(/,\\quad y\(-?\d+\)=.*$/,'');
     items.push({id,eq,tex,kinds,...(cond && {cond}),...(native!==eq && {draw:native}),key});
   }
   const collection=Buffer.from(appendRows(original,old.length,rows));
