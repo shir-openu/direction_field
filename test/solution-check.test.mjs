@@ -259,6 +259,30 @@ expect('parameters keep their assigned values', higher(cases[5][0] + ', a=2.3', 
 expect('small coefficients do not conceal the wrong family', higher("1e-15*y''+1e-15*y=0", 'C1+C2*x').status, 'mismatch');
 expect('an identically zero leading term cannot verify an arbitrary family', higher("a*y''=0,a=0", 'C1*cos(x)+C2*sin(x)').status, 'unverified');
 expect('a failure beyond the first sample is reported', higher("y''=0", 'C1+C2*x+(x-0.5+abs(x-0.5))^3').x > 0.5, true);
+// Exercises whose solution cannot be counted by ranks: a nonlinear equation, or a family written with a phase.
+// One explicit solution is still checked by substitution and against every condition.
+const conditionedBy = (eq, general, y_of_x, how_many, series = null) => verify(DFRead.read(eq), { has_closed_form: true, singular_solutions: [],
+  general_solution: { y_of_x_and_C: general, series }, particular_solution: how_many ? { latex: '', y_of_x, how_many } : null }, three, view).status;
+const growth = "y*y''=(y')^2,y(0)=1,y'(0)=2";
+expect('nonlinear initial data', conditionedBy(growth, 'C1*exp(C2*x)', 'exp(2*x)', 'one'), 'verified');
+expect('nonlinear initial data, wrong slope', conditionedBy(growth, 'C1*exp(C2*x)', 'exp(3*x)', 'one'), 'mismatch');
+expect('nonlinear initial data, not a solution', conditionedBy(growth, 'C1*exp(C2*x)', '1+2*x', 'one'), 'mismatch');
+expect('nonlinear, a claim of many solutions is not certified', conditionedBy(growth, 'C1*exp(C2*x)', 'exp(2*x)', 'infinitely many'), 'unverified');
+expect('nonlinear, a claim of no solution is not certified', conditionedBy(growth, 'C1*exp(C2*x)', null, 'none'), 'unverified');
+expect('nonlinear, a formula with a free constant is not one solution', conditionedBy(growth, 'C1*exp(C2*x)', 'exp(C2*x)', 'one'), 'unverified');
+expect('nonlinear, x is missing', conditionedBy("y''=2*y*y',y(0)=0,y'(0)=1", 'C1*tan(C1*x+C2)', 'tan(x)', 'one'), 'verified');
+expect('nonlinear boundary data', conditionedBy("y*y''=(y')^2,y(0)=1,y(1)=2", 'C1*exp(C2*x)', '2^x', 'one'), 'verified');
+expect('nonlinear, the highest derivative squared has two branches', conditionedBy("(y'')^2=4,y(0)=0,y'(0)=0", 'C1+C2*x+x^2', 'x^2', 'one'), 'unverified');
+expect('nonlinear, a root of the slope', conditionedBy("y''=sqrt(1+(y')^2),y(0)=1,y'(0)=0", 'cosh(x+C1)+C2', 'cosh(x)', 'one'), 'verified');
+expect('a phase in the family, initial data', conditionedBy("y''+y=0,y(0)=1,y'(0)=0", 'C1*cos(x+C2)', 'cos(x)', 'one'), 'verified');
+expect('a phase in the family does not hide a whole family', conditionedBy("y''+y=0,y(0)=0,y(pi)=0", 'C1*cos(x+C2)', 'sin(x)', 'one'), 'unverified');
+// Half-order Bessel, written the way the model writes it: a power series divided by the root of |x|.
+const besselOverRoot = "x^2*y''+x*y'+(x^2-1/4)*y=0", six = { about: 0, through_power: 6 };
+const cosine = '1-x^2/2+x^4/24-x^6/720', sine = 'x*(1-x^2/6+x^4/120-x^6/5040)';
+expect('a series over sqrt(abs(x))', conditionedBy(besselOverRoot, `C1*(${cosine})/sqrt(abs(x))+C2*${sine}/sqrt(abs(x))`, null, '', six), 'verified');
+for (const [from, to] of [['1-x^2/2', '1-x^2/3'], ['x^4/24', 'x^4/25'], ['x^6/720', 'x^6/730']])
+  expect('the same with ' + to, conditionedBy(besselOverRoot, `C1*(${cosine.replace(from, to)})/sqrt(abs(x))+C2*${sine}/sqrt(abs(x))`, null, '', six), 'mismatch');
+expect('an error on the negative side only', conditionedBy(besselOverRoot, `C1*(${cosine}+(abs(x)-x)^3)/sqrt(abs(x))+C2*${sine}/sqrt(abs(x))`, null, '', six), 'unverified');
 for (let n = 5; n <= 8; n++) {
   const f = Array.from({ length: n }, (_, i) => 'C' + (i+1) + '*x^' + i).join('+');
   expect('order ' + n + ' Taylor and full rank', higher('y^(' + n + ')=0', f).status, 'verified');

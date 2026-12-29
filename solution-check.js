@@ -480,6 +480,9 @@
       if (k.t==='fn') {
         const terms=nonzeroTerms(left);
         if (terms.every(t=>!t.p && !t.l)) return monomial(0,FUNCS[k.name](terms[0]?.a || 0));
+        // |z|^r and z^r obey the same rule, (|z|^r)' = r |z|^r / z, so the powers cancel in the same way on
+        // both sides of the centre; the halving test below puts the real |z| in on both sides.
+        if (k.name==='abs' && terms.length===1 && !terms[0].l) return monomial(terms[0].p,Math.abs(terms[0].a));
         if (k.name==='sqrt' || k.name==='cbrt') return powerPoly(left,k.name==='sqrt' ? .5 : 1/3,k.name==='cbrt' ? [1,3] : null);
         if (/^(ln|log)$/.test(k.name) && terms.length===1 && !terms[0].l) {
           const t=terms[0];
@@ -669,6 +672,24 @@
         candidates.add(x); candidates.add(-x); candidates.add(lo + (hi-lo)*(i+0.41)/64);
         for (const c of ode.conditions) { candidates.add(c.x + x); candidates.add(c.x - x); }
       }
+      // Does y^(n) enter the equation to the first power only? Equal steps of y^(n) then give equal steps of the residual.
+      function highestIsLinear(tree) {
+        let places = 0;
+        for (const c of ode.conditions) for (const h of [0.31, -0.27, 0.83, -0.71]) {
+          const x = c.x + h, jet = derivatives(tree, { ...ode.constants, x });
+          if (!jet.every(finite)) continue;
+          const r = [-1.5, -0.5, 0.5, 1.5].map(step => {
+            const other = jet.slice();
+            other[n] += step * (1 + Math.abs(jet[n]));
+            return ode.residualTerms(x, other);
+          });
+          if (!r.every(v => finite(v.residual) && finite(v.scale))) return false;
+          const size = 1e-9 * Math.max(...r.map(v => v.scale));
+          if ([1, 2].some(i => Math.abs(r[i-1].residual - 2*r[i].residual + r[i+1].residual) > size)) return false;
+          places++;
+        }
+        return places > 1;
+      }
       function checkClosed() {
         let constrainsHighest = false;
         for (const x of candidates) {
@@ -722,8 +743,19 @@
         }
         if (good<12) return stop('The singular solution was defined at too few points');
       }
-      if (ode.conditions.length && (!ode.linearCoefficients || constantDegree(general,names) > 1 ||
-          particular && constantDegree(particular,names) > 1)) return stop('A linear rank test cannot establish multiplicity for this equation or parameterization');
+      // The number of solutions is counted by ranks, which needs a linear equation and a family linear in its
+      // constants. Without that, one explicit solution without free constants is still checked by substitution
+      // and against every condition, and nothing is said about how many there are. Left out: a linear boundary
+      // problem, where the true answer can be a whole family, and an equation such as (y'')^2 = 4, whose
+      // branches all meet the same data.
+      const countable = ode.linearCoefficients && constantDegree(general,names) <= 1 && !(particular && constantDegree(particular,names) > 1);
+      if (ode.conditions.length && !countable) {
+        const initial = new Set(ode.conditions.map(c => c.x)).size === 1 && new Set(ode.conditions.map(c => c.d)).size === n;
+        if (!particular || constantDegree(particular,names) || claim !== undefined && claim !== 'one' ||
+            !(ode.linearCoefficients ? initial : highestIsLinear(particular))) {
+          return stop('A linear rank test cannot establish multiplicity for this equation or parameterization');
+        }
+      }
       for (const c of ode.conditions) {
         if (!particular) break;
         for (const vector of vectors) {
@@ -738,7 +770,7 @@
         }
         out.conditionsChecked++;
       }
-      if (ode.conditions.length) {
+      if (ode.conditions.length && countable) {
         const ranks = boundaryRanks(ode,general,names,factorial);
         if (!ranks) return stop('The boundary system is undefined or too close to singular to classify');
         out.conditionRank = ranks.rank; out.augmentedRank = ranks.augmented; out.howMany = ranks.count;

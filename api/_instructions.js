@@ -170,7 +170,7 @@ A JSON object:
   "constants" - only values explicitly typed by the student. Impose these values and keep every other named parameter symbolic in the worked answer.
   "test_values" - internal parameter values for checking the program formula. Never mention them or call them supplied in any student-facing field. Solve the general symbolic case. Note exceptional cases briefly (resonance, repeated roots, zero denominators, damping regimes). The explicit program formula must use the branch valid at test_values, including the appropriate damping regime. Its job is only to serve the program. For a numerical illustration choose your own example and label it as such.
   "conditions" - present when initial or boundary conditions were typed with the equation: "d" is the order of the derivative, "x" the place, "value" the required value. The places may differ. Solve the equation in general first; the last steps then find the constants from exactly these conditions.
-Solve exactly the equation given. Write textbook English for engineering and mathematics students in India, including B.Tech, B.Sc., GATE and IIT JAM students.
+Solve exactly the equation given. Write plain textbook English.
 
 # Output
 One JSON object with exactly the fields described below. No Markdown and no HTML anywhere.
