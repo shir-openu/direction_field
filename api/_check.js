@@ -35,7 +35,14 @@ function anotherEquation(ode, solution) {
   if (!theirs.ok) return '';                                   // said in a way this program cannot read: no evidence
   const a = ode.key(), b = theirs.key();
   if (ode.order > 1 || theirs.order > 1) {
-    return a === b ? '' : 'The solution is for a different equation: ' + theirs.plain + '.';
+    const typed = ode.givenConstants || {};
+    if (Object.entries(theirs.givenConstants || {}).some(([k,v]) => typed[k] !== v))
+      return 'The program equation introduces a parameter assignment the student did not supply.';
+    if (a === b) return '';
+    // A model may multiply out a typed a=2. Never use private probes to make
+    // two different symbolic equations appear equivalent.
+    if (ode.order === theirs.order && Object.keys(typed).length && ode.key(typed) === theirs.key(typed)) return '';
+    return 'The solution is for a different equation: ' + theirs.plain + '.';
   }
   if (!a || !b || a === b || a[0] !== b[0]) return '';
   // Different keys: look at the numbers, so that a rounding in the last digit is not a reason.

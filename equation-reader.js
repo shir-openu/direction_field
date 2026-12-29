@@ -1009,9 +1009,9 @@
       }
       return { residual, scale };
     }
-    function key() {
-      const letters = Object.keys(constants).sort(), probes = [];
-      const params = Object.fromEntries(letters.map((n, i) => [n, 1.3 + 0.41 * i]));
+    function key(assignments = {}) {
+      const letters = Object.keys(constants).filter(n => !Object.hasOwn(assignments,n)).sort(), probes = [];
+      const params = {...assignments, ...Object.fromEntries(letters.map((n, i) => [n, 1.3 + 0.41 * i]))};
       for (const [x, y] of PLACES) {
         const row = Array.from({ length: 7 }, (_, j) => {
           const jet = Array.from({ length: order + 1 }, (_, k) => y + 2 * Math.sin((j + 1.1) * (k + 1.7) + x));

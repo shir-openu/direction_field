@@ -290,6 +290,10 @@ expect('series metadata survives the SDK read-back and server verification',
   [modelSeries.general_solution.series,checkOnServer(ordinaryAiry.equation,modelSeries).status],[{about:0,through_power:6},'verified']);
 const oscillator="(D^2+a^2)y=cos(b*x)";
 const generic=family('C1*cos(a*x)+C2*sin(a*x)+cos(b*x)/(a^2-b^2)');
+const expanded={...generic,equation_as_program:"y''+4*y=cos(b*x)"};
+expect('the program may substitute a typed value into the differential equation',checkOnServer(oscillator+',a=2',expanded).status,'verified');
+expect('a private probe cannot justify specializing the program equation',checkOnServer(oscillator,expanded).status,'mismatch');
+expect('the program cannot assign an untyped equation parameter',checkOnServer(oscillator,{...generic,equation_as_program:oscillator+',a=2'}).status,'mismatch');
 expect('generic frequencies verify against the distinct checker values',checkOnServer(oscillator,generic).status,'verified');
 const resonantFamily=family('C1*cos(a*x)+C2*sin(a*x)+x*sin(a*x)/(2*a)');
 expect('a resonance-only answer fails for unassigned frequencies',checkOnServer(oscillator,resonantFamily).status,'mismatch');
