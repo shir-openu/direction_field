@@ -274,6 +274,8 @@ expect('a symbolic higher-order equation never claims supplied values', 'constan
 const { INSTRUCTIONS_HIGHER, SOLUTION_SCHEMA_HIGHER } = await import('../api/_instructions.js');
 expect('editorial draft text stays outside the transmitted instructions', INSTRUCTIONS_HIGHER.includes('DRAFT'),false);
 expect('the program uses the checked branch without shaping the printed answer',INSTRUCTIONS_HIGHER.includes('never shape final_answer'),true);
+expect('every additional higher-order family supplies a program formula',
+  SOLUTION_SCHEMA_HIGHER.properties.singular_solutions.items.properties.y_of_x.type,'string');
 const { checkOnServer } = await import('../api/_check.js');
 const {ordinaryAiry,seriesAnswer}=await import('./series-cases.mjs');
 const modelSeries=tidy(seriesAnswer(ordinaryAiry),ordinaryAiry.equation);

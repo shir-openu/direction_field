@@ -163,12 +163,13 @@ export async function write(name, text, how) {
 }
 
 // Every edition of the course collection has its own immutable Blob name.
-export const COLLECTION = 'pool/collection-2026-12-28-r1.json.gz';
+export const COLLECTION = 'pool/collection-2026-12-29-r2.json.gz';
 const isCollection = (name) => /^pool\/collection(?:-[^/]+)?\.json\.gz$/.test(name);
 export async function collectionBytes() {
   if (env.COLLECTION_FILE) return readFile(env.COLLECTION_FILE);
   if (!hasBlob) return null;
-  const result = await get(COLLECTION, privateBlob);
+  // During rollout an instance may start before the new immutable object arrives.
+  const result = await get(COLLECTION, privateBlob) ?? await get('pool/collection-2026-12-28-r1.json.gz', privateBlob);
   if (result?.statusCode !== 200) throw new Error('The collection is missing from Blob.');
   return new Uint8Array(await new Response(result.stream).arrayBuffer());
 }

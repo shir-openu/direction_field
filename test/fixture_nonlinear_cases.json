@@ -1,0 +1,44 @@
+[
+  {
+    "source": "unverified_42.json",
+    "equation": "y''=3(y')^2",
+    "solution": {
+      "equation_as_program": "y'' = 3*(y')^2",
+      "has_closed_form": true,
+      "general_solution": {
+        "y_of_x_and_C": "C2-ln(abs(x-C1))/3",
+        "series": null
+      },
+      "final_answer": {
+        "remark": "The logarithmic family holds on either side of \\(C_1\\); the additional constant solutions hold on the whole real line.",
+        "latex": "y=C_2-\\frac13\\ln|x-C_1|\\quad\\text{or}\\quad y=K."
+      },
+      "singular_solutions": [
+        {
+          "latex": "y=K,\\qquad K\\in\\mathbb R.",
+          "y_of_x": null,
+          "explanation": "Every constant function has zero slope and zero second derivative. None belongs to the logarithmic family, whose slope is nonzero wherever it is defined."
+        }
+      ],
+      "particular_solution": null
+    }
+  },
+  {
+    "source": "unverified_44.json",
+    "equation": "y''=4y y'",
+    "solution": {
+      "equation_as_program": "y'' = 4*y*y'",
+      "has_closed_form": true,
+      "general_solution": {
+        "y_of_x_and_C": "sqrt(C1/2)*tan(2*sqrt(C1/2)*x+C2)",
+        "series": null
+      },
+      "final_answer": {
+        "remark": "Take any interval on which the displayed denominator does not vanish.",
+        "latex": "y=\\begin{cases}a\\tan(2ax+C_2),&C_1>0,\\quad a=\\sqrt{C_1/2},\\\\[3pt]-\\dfrac{\\sin C_2}{2(\\cos C_2+x\\sin C_2)},&C_1=0,\\\\[6pt]a\\dfrac{e^{-2ax}\\sin C_2-e^{2ax}\\cos C_2}{e^{-2ax}\\sin C_2+e^{2ax}\\cos C_2},&C_1<0,\\quad a=\\sqrt{-C_1/2}.\\end{cases}"
+      },
+      "singular_solutions": [],
+      "particular_solution": null
+    }
+  }
+]
