@@ -1,8 +1,10 @@
 // node test/join.test.mjs - the students' form: what is taken, what is refused, and that nothing can be read on the server.
-for (const k of ['BLOB_READ_WRITE_TOKEN', 'BLOB_STORE_ID', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY']) delete process.env[k];
+import { fixture, mode } from './store-fixture.mjs';
+for (const k of ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY']) delete process.env[k];
 process.env.SPENDING_KEY = 'the-spending-key';
 const { default: join, detailsIn, seal } = await import('../api/join.js');
 const { default: spending } = await import('../api/spending.js');
+const { default: report } = await import('../api/report.js');
 const { readDay, today } = await import('../api/_ledger.js');
 
 let failed = 0;
@@ -38,6 +40,14 @@ const money = (key, method = 'GET') => call(spending, { method, headers: { autho
 expect('the owner receives them, sealed, and not the marks of the addresses', (await money('the-spending-key')).body.joined.map((j) => [Object.keys(j), j.sealed.length]), [[['at', 'sealed'], 512]]);
 expect('   nobody else does', (await money('wrong')).status, 404);
 expect('   and they cost nothing', (await money('the-spending-key')).body.total_usd, 0);
+
+const reportReply = await call(report, { body: { equation: "y'=x", text: 'Fixture report.' } });
+const together = await readDay(today());
+expect('one report and the sealed join form share the same day', [reportReply.status,
+  together.reports.length, together.joined.length, Object.keys(together.joined[0]).sort()],
+  [200, 1, 1, ['at', 'same', 'sealed', 'who']]);
+if (mode !== 'memory') expect('exactly two writes, both to that single day file', fixture.writes.map((entry) => entry.name),
+  ['ledger/' + today() + '.json', 'ledger/' + today() + '.json']);
 
 const crowd = await Promise.all(Array.from({ length: 70 }, (_, i) => send({ email: 's' + i + '@gmail.com' }, '3.0.0.2')));
 expect('sixty a day from one address, a whole college', [crowd.filter((c) => c.status === 200).length, crowd.filter((c) => c.status === 429).length], [60, 10]);

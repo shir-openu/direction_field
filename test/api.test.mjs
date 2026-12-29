@@ -7,6 +7,7 @@
 // here, in the documented shape { error: { message, type, param, code } }. Whether
 // gpt-6.2-astra accepts reasoning effort "max", how long a solution takes and what it costs
 // are only known after the first real call with a key.
+import './store-fixture.mjs';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -108,7 +109,7 @@ for (const k of ['SOLUTION_MODEL', 'SOLUTION_EFFORT', 'SOLUTION_MAX_OUTPUT_TOKEN
 delete process.env.ANTHROPIC_API_KEY;   // Astra alone here; both together are in flow.test.mjs
 process.env.SOLUTION_ACCESS = 'free';   // who pays: access.test.mjs
 process.env.SOLUTIONS_KEPT = 'off';     // every question goes to the model here; what is kept: access.test.mjs
-for (const k of ['CLAUDE_MODEL', 'CLAUDE_EFFORT', 'CLAUDE_MAX_USD', 'DAILY_USD_LIMIT', 'BLOB_READ_WRITE_TOKEN', 'BLOB_STORE_ID', 'SPENDING_KEY']) delete process.env[k];
+for (const k of ['CLAUDE_MODEL', 'CLAUDE_EFFORT', 'CLAUDE_MAX_USD', 'DAILY_USD_LIMIT', 'SPENDING_KEY']) delete process.env[k];
 
 const EQ = "y' + tan(x)*y = x*sin(2*x)";
 const from = (ip) => ({ 'x-forwarded-for': ip + ', 10.0.0.1' });

@@ -5,6 +5,7 @@
 //
 // The stand-in for Gumroad answers in the documented shape of POST /v2/licenses/verify
 // ({ success, uses, purchase: { refunded, ... } }; 404 for a key that does not exist).
+import { fixture, mode } from './store-fixture.mjs';
 import { createServer } from 'node:http';
 import { gzipSync } from 'node:zlib';
 import { writeFileSync, mkdtempSync } from 'node:fs';
@@ -84,7 +85,7 @@ const own = [
 const file = join(mkdtempSync(join(tmpdir(), 'df-')), 'collection.json.gz');
 writeFileSync(file, gzipSync(JSON.stringify(own)));
 
-for (const k of ['SOLUTION_ACCESS', 'APP_TOKEN', 'APP_FREE_UNTIL', 'SOLUTION_PRICE', 'GUMROAD_PRODUCT_ID', 'GUMROAD_PRODUCT_URL', 'SOLUTIONS_KEPT', 'ANTHROPIC_API_KEY', 'BLOB_READ_WRITE_TOKEN', 'BLOB_STORE_ID', 'SPENDING_KEY', 'VERCEL_ENV', 'DAILY_USD_LIMIT', 'SOLUTION_DAILY_LIMIT', 'SOLUTION_DAILY_LIMIT_PER_IP', 'SOLUTION_MODEL', 'SOLUTION_EFFORT', 'SOLUTION_MAX_OUTPUT_TOKENS']) delete process.env[k];
+for (const k of ['SOLUTION_ACCESS', 'APP_TOKEN', 'APP_FREE_UNTIL', 'SOLUTION_PRICE', 'GUMROAD_PRODUCT_ID', 'GUMROAD_PRODUCT_URL', 'SOLUTIONS_KEPT', 'ANTHROPIC_API_KEY', 'SPENDING_KEY', 'VERCEL_ENV', 'DAILY_USD_LIMIT', 'SOLUTION_DAILY_LIMIT', 'SOLUTION_DAILY_LIMIT_PER_IP', 'SOLUTION_MODEL', 'SOLUTION_EFFORT', 'SOLUTION_MAX_OUTPUT_TOKENS']) delete process.env[k];
 Object.assign(process.env, { OPENAI_API_KEY: 'test', OPENAI_BASE_URL: base + '/v1', GUMROAD_API: base + '/gumroad', COLLECTION_FILE: file, DAILY_USD_LIMIT: '25' });
 
 const { default: handler } = await import('../api/full-solution.js');
@@ -115,12 +116,33 @@ expect('an exercise with a condition is found by that very condition', r.map((q)
 r = await ask({ exercise: 'ex2' });
 expect('   and by its number in the list', [r.status, r.body.id, r.body.solution.final_answer.latex], [200, 'pool:ex2', 'y^{2}-x^{2}=C']);
 expect('   a number that is not there: 404', (await ask({ exercise: 'nope' })).status, 404);
-r = await ask({ equation: "y' = y" });
+// Exercise the student's actual trial-app route. Trace the first button press, a waiting
+// poll and the verified finish independently of the second student's intervening request.
+delete process.env.SOLUTION_ACCESS;
+Object.assign(process.env, { APP_TOKEN: 'fixture-phone', APP_FREE_UNTIL: '2099-12-31' });
+const redisSteps = (start) => fixture.trace.slice(start).filter((e) => e.service === 'redis')
+  .map((e) => e.op + ' ' + e.name.split('/')[0]);
+const buttonAt = fixture.trace.length;
+r = await ask({ equation: "y' = y" }, { 'x-direction-field-app': 'fixture-phone' });
+const buttonCommands = redisSteps(buttonAt);
 expect('an equation that nobody has solved yet goes to the model', [r.status, r.body.stage, starts()], [202, 'astra', 1]);
+const waitingAt = fixture.trace.length;
+expect('a waiting poll is still working', (await get(r.body.id)).status, 'working');
+const waitingCommands = redisSteps(waitingAt);
+delete process.env.APP_TOKEN;
+delete process.env.APP_FREE_UNTIL;
+process.env.SOLUTION_ACCESS = 'free';
 r = await ask({ equation: "y'=y" });
 expect('   a second student who asks meanwhile waits for the same solution', [r.status, r.body.id, starts()], [202, 'resp_0001', 1]);
 finish('resp_0001', openai.answer);
+const finishAt = fixture.trace.length;
 expect('   done, and checked by the numbers', [(await get('resp_0001')).status, starts()], ['done', 1]);
+if (mode === 'redis') {
+  const finishCommands = redisSteps(finishAt);
+  expect('trial app: measured Redis commands from the button to the kept solution',
+    [buttonCommands, waitingCommands, finishCommands],
+    [['GET solved', 'GET ledger', 'GET ledger', 'SET ledger'], [], ['GET ledger', 'EVAL ledger', 'SET solved']]);
+}
 r = await ask({ equation: "\\frac{dy}{dx} = y" });
 expect('   from now on it is there at once, for everybody', [r.status, r.body.status, r.body.by, r.body.model, starts()], [200, 'done', 'astra', 'gpt-6.2-astra', 1]);
 expect('   the student is not told what it cost or what Astra thought', /cost|self_assessment|usage/.test(JSON.stringify(r.body)), false);
@@ -222,9 +244,12 @@ r = await ask({ equation: "y' = 34y", licenceKey: 'GOOD-7' });
 expect('three equations came to nothing with one key: money back, not a fourth', [r.status, /money back/.test(r.body.error), starts() - n], [409, true, 0]);
 r = await ask({ equation: "y' = y", licenceKey: 'GOOD-7' });
 expect('   but a solution that is there already is still given for it', r.status, 200);
+const paidAt = fixture.trace.length;
 r = await ask({ equation: "y' = 41y", licenceKey: 'GOOD-8' });
 finish(r.body.id, solutionOf("y' = 41*y", 'y=Ce^{41x}', 'y*exp(-41*x)', 'C*exp(41*x)'));
 expect('a paid solution, delivered', (await get(r.body.id)).status, 'done');
+if (mode === 'redis') expect('one new paid solution adds the read and creation of its ticket', redisSteps(paidAt),
+  ['GET tickets', 'GET solved', 'GET ledger', 'GET ledger', 'EVAL ledger', 'SET tickets', 'GET ledger', 'EVAL ledger', 'SET solved']);
 openai.store.delete(r.body.id);
 expect('   weeks later, when the models no longer have it: it is still there', (await ask({ equation: "y' = 41y", licenceKey: 'GOOD-8' })).status, 200);
 expect('   and the key does not become new again', (await ask({ equation: "y' = 42y", licenceKey: 'GOOD-8' })).status, 409);

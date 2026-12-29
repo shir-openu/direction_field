@@ -13,13 +13,10 @@
 // The licence key itself is not written down: only a mark that cannot be turned back.
 
 import { createHmac } from 'node:crypto';
-import { get, put, BlobPreconditionFailedError } from '@vercel/blob';
 import { readEquation } from './_check.js';
-import { versionTag } from './_ledger.js';
+import { read, write, Changed } from './_store.js';
 
 const PREFIX = 'tickets/';
-const memory = new Map();
-const inMemory = () => !process.env.BLOB_READ_WRITE_TOKEN && !process.env.BLOB_STORE_ID;
 
 export function ticketName(licenceKey) {
   const secret = process.env.SPENDING_KEY || process.env.OPENAI_API_KEY || 'local';
@@ -35,28 +32,18 @@ export function sameQuestion(a, b) {
 
 // { equation, id, at } or null, with the tag that says which version was read.
 export async function readTicket(name) {
-  if (inMemory()) { const m = memory.get(name); return m ? { data: JSON.parse(m.text), etag: m.etag } : { data: null, etag: null }; }
-  const r = await get(PREFIX + name + '.json', { access: 'private', useCache: false });
-  if (!r || r.statusCode !== 200) return { data: null, etag: null };
-  return { data: JSON.parse(await new Response(r.stream).text()), etag: versionTag(r.blob.etag) };
+  const file = await read(PREFIX + name + '.json');
+  return file ? { data: JSON.parse(file.text), etag: file.tag } : { data: null, etag: null };
 }
 
 // false when somebody else changed the ticket since it was read: the same key was sent twice
 // at the same moment, and only one of the two may start a solution.
 export async function writeTicket(name, data, etag) {
-  const text = JSON.stringify(data);
-  if (inMemory()) {
-    const m = memory.get(name);
-    if ((m ? m.etag : null) !== etag) return false;
-    memory.set(name, { text, etag: String(Number(etag || 0) + 1) });
-    return true;
-  }
-  const options = { access: 'private', contentType: 'application/json', cacheControlMaxAge: 60 };
   try {
-    await put(PREFIX + name + '.json', text, etag ? { ...options, allowOverwrite: true, ifMatch: etag } : { ...options, allowOverwrite: false });
+    await write(PREFIX + name + '.json', JSON.stringify(data), etag ? { tag: etag } : { fresh: true });
     return true;
   } catch (e) {
-    if (e instanceof BlobPreconditionFailedError || (!etag && /already exists/i.test(String(e?.message)))) return false;
+    if (e instanceof Changed) return false;
     throw e;
   }
 }

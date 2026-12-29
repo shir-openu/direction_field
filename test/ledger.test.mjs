@@ -2,7 +2,7 @@
 // Many server instances writing the same day at the same moment. Each import below is a module
 // of its own, as another instance would be; the store they share answers only after a while,
 // as a real one does.
-for (const k of ['BLOB_READ_WRITE_TOKEN', 'BLOB_STORE_ID']) delete process.env[k];
+import { fixture, mode } from './store-fixture.mjs';
 let failed = 0;
 const expect = (name, got, want) => { const ok = JSON.stringify(got) === JSON.stringify(want); if (!ok) failed++; console.log((ok ? 'ok   ' : 'FAIL ') + name + (ok ? '' : '   got ' + JSON.stringify(got))); };
 process.env.LEDGER_TEST_DELAY = '40';
@@ -13,6 +13,7 @@ const all = await Promise.allSettled(instances.flatMap((m, i) => Array.from({ le
   m.changeDay(day, (data) => { data.jobs['job_' + i + '_' + k] = { at: '2026-01-01T00:00:00Z', who: 'w' + i, astra: { usd: 1, done: 0 } }; }))));
 expect('60 changes from 12 instances at the same moment: none is lost, none is refused', [all.filter((r) => r.status === 'rejected').length, Object.keys((await instances[0].readDay(day)).jobs).length], [0, 60]);
 console.log('     it took ' + (Date.now() - t0) + ' ms');
+if (mode !== 'memory') expect('the independent writers actually contended at the store', fixture.conflicts > 0, true);
 
 const m = instances[0];
 let r = await Promise.allSettled([
