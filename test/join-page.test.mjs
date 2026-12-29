@@ -56,6 +56,9 @@ page.on('request', (req) => {
   req.respond({ status: a[0], headers, contentType: 'application/json', body: JSON.stringify(a[1]) });
 });
 await page.goto(base, { waitUntil: 'load' });
+const exerciseTotal=JSON.parse(readFileSync(path.join(ROOT,'exercises.json'),'utf8')).items.length;
+await page.waitForFunction(n=>document.getElementById('exerciseCount').textContent.startsWith(n+' '),{},exerciseTotal);
+expect('join shows the size of the bundled collection',await page.$eval('#exerciseCount',n=>n.textContent),exerciseTotal+' solved exercises are inside.');
 const see = () => page.evaluate(() => ({ form: !document.getElementById('form').hidden, steps: !document.getElementById('steps').hidden, wrong: document.getElementById('wrong').textContent, at: document.activeElement.id, button: document.getElementById('send').textContent }));
 const press = async (id) => { await page.evaluate((i) => document.getElementById(i).scrollIntoView({ block: 'center' }), id); await page.tap('#' + id); await new Promise((r) => setTimeout(r, 250)); };
 await page.screenshot({ path: path.join(SHOTS, 'join_1_top.png') });

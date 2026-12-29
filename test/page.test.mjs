@@ -602,12 +602,13 @@ cases.push(async () => {
   await page.click('#exercisesBtn');
   await page.waitForSelector('.ex-row', { timeout: 10000 });
   let seen = await listed(page);
-  expect('20 every exercise has its row, its formula and its kind', [seen.all, seen.shown, seen.math, seen.bad], (v) => v[0] === LIST.length && v[1] === v[0] && v[2] === v[0] && v[3] === 0 && v[0] >= 87);
+  expect('20 every exercise has its row, its formula and its kind', [seen.all, seen.shown, seen.math, seen.bad], (v) => v[0] === LIST.length && v[1] === v[0] && v[2] === v[0] && v[3] === 0);
   expect('20 it says how many there are, and what one costs', seen.text, (t) => t.includes(LIST.length + ' exercises') && t.includes('after the payment ($4)'));
   await page.screenshot({ path: path.join(SHOTS, 'list_1_all.png') });
-  expect('20 search: a function, with and without brackets', [await searchFor(page, 'tan'), await searchFor(page, 'cos(y)'), await searchFor(page, 'cosy')], (v) => v[0] >= 4 && v[0] < 20 && v[1] >= 3 && v[1] === v[2]);
+  expect('20 search: a function, with and without brackets', [await searchFor(page, 'tan'), await searchFor(page, 'cos(y)'), await searchFor(page, 'cosy')], (v) => v[0] >= 4 && v[0] < LIST.length && v[1] >= 3 && v[1] === v[2]);
   expect('20 search: a kind', await searchFor(page, 'bernoulli'), LIST.filter((e) => e.kinds.includes('Bernoulli')).length);
-  expect('20 search: a whole equation, written in another way', await searchFor(page, "dy/dx = -y/x"), 1);
+  const equationKey=await page.evaluate(()=>window.DFRead.read("dy/dx = -y/x").key());
+  expect('20 search: a whole equation, written in another way', await searchFor(page, "dy/dx = -y/x"), LIST.filter(r=>r.key===equationKey).length);
   expect('20 nothing found: said in words', [await searchFor(page, 'arcsinh'), (await listed(page)).text], (v) => v[0] === 0 && /No exercise like this is in the list/.test(v[1]) && /gold button/.test(v[1]));
   await searchFor(page, '');
   expect('20 the kinds as buttons, together with the search', [await kind(page, 'Exact'), await searchFor(page, 'ln'), await kind(page, 'All')], (v) => v[0] === LIST.filter((e) => e.kinds.includes('Exact')).length && v[1] >= 1 && v[1] < v[0] && v[2] > v[1]);
@@ -960,10 +961,8 @@ cases.push(async () => {
 });
 
 cases.push(async () => {
-  const {publicRow}=await import('../tools/build-collection.mjs');
-  const candidates=JSON.parse(readFileSync(path.join(ROOT,'tools/higher-order-exercises.json'),'utf8'));
-  const higher=candidates.map((c,i)=>publicRow(c,'h'+String(i+1).padStart(3,'0')));
-  const catalog={items:[...LIST.filter(r=>!(r.order>1)),...higher]};
+  const higher=LIST.filter(r=>r.order>1), candidates=higher;
+  const catalog={items:LIST};
   const modelAnswer={status:'done',id:'pool:h001',by:'astra',model:'fixture-model',effort:'fixture-effort',second:null,
     equation:candidates[0].eq,solution:{classification:'Linear homogeneous equation.',steps:[],has_closed_form:true,
       general_solution:{y_of_x_and_C:'C1*exp(-3*x)+C2*exp(-4*x)'},final_answer:{latex:'y=C_1 e^{-3x}+C_2 e^{-4x}'},singular_solutions:[]}};
@@ -981,8 +980,8 @@ cases.push(async () => {
       overflow:document.documentElement.scrollWidth-document.documentElement.clientWidth,
       clipped:[...sections[1].querySelectorAll('.ex-math')].filter(n=>n.scrollWidth-n.clientWidth>1).length};
   });
-  expect('32 both labeled row and filter groups at 360 pixels',layout,v=>v.counts.join()==='87,48' && v.titles.join()==='First order,Second order and higher' && v.chips.join()===v.titles.join());
-  expect('32 all 135 formulas are typeset without page overflow or higher-row clipping',[await listed(page),layout],([s,l])=>s.math===135 && s.bad===0 && l.overflow===0 && l.clipped===0);
+  expect('32 both labeled row and filter groups at 360 pixels',layout,v=>v.counts.join()===[LIST.length-higher.length,higher.length].join() && v.titles.join()==='First order,Second order and higher' && v.chips.join()===v.titles.join());
+  expect('32 all formulas are typeset without page overflow or higher-row clipping',[await listed(page),layout],([s,l])=>s.math===LIST.length && s.bad===0 && l.overflow===0 && l.clipped===0);
   await page.screenshot({path:path.join(SHOTS,'order_07_list_first_360.png')});
   const times=await page.evaluate(()=>{
     const input=document.getElementById('exerciseSearch'), times=[];
@@ -992,14 +991,14 @@ cases.push(async () => {
     }
     return times.map(Math.round);
   });
-  console.log('LIST_MEASURE warm_open_ms='+layout.openMs+' max_filter_ms='+Math.max(...times)+' width=360 rows=135');
+  console.log('LIST_MEASURE warm_open_ms='+layout.openMs+' max_filter_ms='+Math.max(...times)+' width=360 rows='+LIST.length);
   await searchFor(page,'sin');
   expect('32 one search finds exercises in both sections',await page.$$eval('.ex-section:not([hidden])',s=>s.length),2);
   await searchFor(page,'');
   expect('32 the Frobenius chip matches both singular exercises',await kind(page,'Frobenius'),2);
   await kind(page,'All');
   const n=await searchFor(page,'Second order');
-  expect('32 the requested higher-order group can be found by name',n,48);
+  expect('32 the requested higher-order group can be found by name',n,higher.length);
   await page.screenshot({path:path.join(SHOTS,'order_07_list_higher_360.png')});
   await page.click('.ex-row:not([hidden])');
   await page.waitForSelector('.sol-foot',{timeout:10000});
@@ -1019,7 +1018,13 @@ cases.push(async () => {
   await page.evaluate(()=>document.fonts.ready);
   const seen=await listed(page);
   expect('33 the actual bundled index typesets each approved row', [seen.all,seen.math,seen.bad],v=>v.join()===[LIST.length,LIST.length,0].join());
-  await page.screenshot({path:path.join(SHOTS,'order_07_approved_first_360.png')});
+  await page.screenshot({path:path.join(SHOTS,'order_10_all_360.png')});
+  for(const name of ['Lagrange','Solvable for p','Solvable for x','Solvable for y','Riccati','Integrating factor (x)','Integrating factor (y)','Integrating factor (xy)','Shifted argument','Clairaut']){
+    expect('33 first-order filter '+name,await kind(page,name),LIST.filter(r=>r.kinds.includes(name)).length);
+  }
+  await page.evaluate(()=>document.querySelector('.ex-kinds button.on:not(:first-child)')?.scrollIntoView({block:'nearest',inline:'center'}));
+  await page.screenshot({path:path.join(SHOTS,'order_10_clairaut_360.png')});
+  await kind(page,'All');
   expect('33 the higher-order filter contains precisely the bundled rows',await searchFor(page,'Second order'),higher.length);
   await page.screenshot({path:path.join(SHOTS,'order_07_approved_higher_360.png')});
   expect('33 the actual phone list has no clipped visible formulas, no script errors and no solver request',

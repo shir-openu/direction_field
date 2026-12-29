@@ -71,21 +71,31 @@ await check('cold readers get the first verified solution; refused answers keep 
 });
 
 if (mode !== 'memory') {
-  await check('a missing new edition still serves the previous immutable collection', async () => {
+  await check('two missing editions still serve the original immutable collection', async () => {
     const previous='pool/collection-2026-12-28-r1.json.gz';
     seedBlob(previous,gzipSync('\uFEFF'+JSON.stringify([{id:'legacy',equation:"y'=0",solution:{note:'kept'}}])));
-    await withFaults([['before','blob.GET',COLLECTION,failure(404,{})]],async () => {
+    await withFaults([['before','blob.GET',COLLECTION,failure(404,{})],['before','blob.GET','pool/collection-2026-12-29-r2.json.gz',failure(404,{})]],async () => {
       const {fromCollection}=await import('../api/_solved.js?rollout');
       assert.equal((await fromCollection('legacy')).solution.note,'kept');
     });
   });
+  await check('r2 is preferred to r1 during rollout', async () => {
+    const previous='pool/collection-2026-12-29-r2.json.gz';
+    seedBlob(previous,gzipSync(JSON.stringify([{id:'a001',equation:"y'=0",solution:{note:'r2'}}])));
+    await withFaults([['before','blob.GET',COLLECTION,failure(404,{})]],async () => {
+      const {fromCollection}=await import('../api/_solved.js?previous');
+      const answer=await fromCollection('a001');
+      assert.equal(answer.solution.note,'r2');
+      assert.equal(answer.by,'collection');
+    });
+  });
   await check('one immutable Blob download per cold instance, including simultaneous first reads with Redis selected', async () => {
-    seedBlob(COLLECTION, gzipSync(JSON.stringify([{ id: 'fixture', equation: "y'=x", solution: { note: 'fixture' } }])));
+    seedBlob(COLLECTION, gzipSync(JSON.stringify([{ id: 'b001', by:'astra',model:'fixture',effort:'fixture',equation: "y'=x", solution: { note: 'fixture' } }])));
     const start = fixture.trace.length;
     for (const instance of [1, 2]) {
       const { fromCollection } = await import('../api/_solved.js?cold=' + instance);
-      const answers = await Promise.all(Array.from({ length: 8 }, () => fromCollection('fixture')));
-      assert.ok(answers.every((a) => a?.solution.note === 'fixture'));
+      const answers = await Promise.all(Array.from({ length: 8 }, () => fromCollection('b001')));
+      assert.ok(answers.every(a=>a?.solution.note==='fixture' && a.by==='astra' && a.model==='fixture' && a.effort==='fixture'));
     }
     assert.deepEqual(fixture.trace.slice(start).map(({ service, op, name }) => [service, op, name]),
       [['blob', 'GET', COLLECTION], ['blob', 'GET', COLLECTION]]);

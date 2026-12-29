@@ -6,6 +6,7 @@ import { gunzipSync } from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { buildCollection } from '../tools/build-collection.mjs';
+import { buildFirstOrder } from '../tools/build-first-order.mjs';
 import { readEquation } from '../api/_check.js';
 
 const root=await mkdtemp(join(tmpdir(),'df-collection-')), input=join(root,'collection.json');
@@ -13,7 +14,8 @@ const results=join(root,'results'), out=join(root,'out'), stem='collection-2026-
 await mkdir(results);
 const catalog=await readFile(new URL('../exercises.json',import.meta.url),'utf8');
 const manifest=JSON.parse(catalog);
-const items=manifest.items.filter(row=>!(row.order>1));
+const firstHigher=manifest.items.findIndex(row=>row.order>1);
+const items=firstHigher<0 ? manifest.items : manifest.items.slice(0,firstHigher);
 assert.equal(items.length,87);
 const legacyList=items.length===manifest.items.length ? catalog : JSON.stringify({version:'old',items});
 await writeFile(join(root,'exercises.json'),legacyList);
@@ -64,3 +66,32 @@ await put('07',{...a,effort:'different'});
 await assert.rejects(buildCollection(input,results,out),/Two different verified results/);
 assert.deepEqual(await readFile(join(out,'exercises.json'),'utf8'),pub);
 console.log('ok   repeatable edition, conflicting evidence leaves the original outputs intact');
+
+// An old course ID is its permanent list address. The r2 ID sequence has
+// gaps, so its entry count is not a safe way to allocate the next 29 IDs.
+const r3=join(root,'r3'), previous=manifest.items.slice(0,135);
+const previousIndex=JSON.stringify({version:'2026-12-29-r2',items:previous});
+await writeFile(join(root,'exercises.json'),previousIndex);
+const oldRecords=previous.map(r=>'{ "id": '+JSON.stringify(r.id)+', "equation": '+JSON.stringify(r.eq)+' }');
+await writeFile(input,'[\r\n'+oldRecords.join(',\r\n')+'\r\n]');
+const worked=manifest.items.slice(135).map(({id})=>({id,eq:"y'=1,y(0)=2",kinds:['Linear'],
+  ...(id.startsWith('b') && {by:'astra',model:'fixture',effort:'fixture'}),
+  solution:{equation_latex:"y'=1",steps:[{text:'Integrate.'}],check_substitution:[{math:"y'=1"}],
+    check_numeric:[{math:"y(0)=2"}],general_solution:{y_of_x_and_C:'x+C'}}}));
+const privateFile=join(root,'authored.json');
+await writeFile(privateFile,JSON.stringify(worked));
+assert.deepEqual(await buildFirstOrder(input,privateFile,r3),{preserved:135,added:49,total:184});
+const built=JSON.parse(await readFile(join(r3,'exercises.json'),'utf8'));
+assert.equal(new Set(built.items.map(r=>r.id)).size,built.items.length);
+assert.equal(built.items[135].draw,"y'=1");
+const privateOut=await readFile(join(r3,'collection-2026-12-29-r3.json'),'utf8');
+assert.ok(privateOut.includes(oldRecords.join(',\r\n')));
+worked[0].id=previous[0].id;
+await writeFile(privateFile,JSON.stringify(worked));
+await assert.rejects(buildFirstOrder(input,privateFile,r3),/IDs/);
+worked[0].id=built.items[135].id;
+worked[0].solution.general_solution.y_of_x_and_C='2*x+C';
+await writeFile(privateFile,JSON.stringify(worked));
+await assert.rejects(buildFirstOrder(input,privateFile,r3),/mismatch/);
+assert.equal(await readFile(join(r3,'collection-2026-12-29-r3.json'),'utf8'),privateOut);
+console.log('ok   r3 keeps every old ID, strips initial data only from native draw, rejects collisions and wrong solutions');

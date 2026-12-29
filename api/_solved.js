@@ -46,7 +46,7 @@ function theCollection() {
 }
 
 function answer(e) {
-  const author = /^h\d+$/.test(e.id) && e.by
+  const author = /^[bh]\d+$/.test(e.id) && e.by
     ? {by:e.by, second:e.second ?? null, model:e.model, effort:e.effort,
        ...(e.second_model && {second_model:e.second_model}), ...(e.first_model && {first_model:e.first_model})}
     : {by:'collection', second:null, model:'', effort:''};

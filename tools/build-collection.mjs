@@ -20,7 +20,7 @@ export function publicRow({eq, kinds}, id) {
 
 // Both source formats end their row array with the last closing bracket. Splice
 // at its boundary so every old row retains its original whitespace and escapes.
-function appendRows(text, oldCount, rows) {
+export function appendRows(text, oldCount, rows) {
   if (!rows.length) return text;
   const end = text.lastIndexOf(']'), before = text.slice(0,end).trimEnd();
   const newline=text.includes('\r\n') ? '\r\n' : '\n';
@@ -31,8 +31,8 @@ function appendRows(text, oldCount, rows) {
 // Keep the exact lexical prefix of original rows; regenerate only its additions.
 function originalIndex(text,ids) {
   const items=parse(text).items, base=items.slice(0,ids.size), tail=items.slice(ids.size);
-  if (new Set(base.map(e=>e.id)).size!==ids.size || base.some(e=>!ids.has(e.id)) ||
-      tail.some(e=>!(e.order>1) || !/^h\d+$/.test(e.id))) throw new Error('Public index does not match the original collection.');
+  if (base.length!==ids.size || new Set(items.map(e=>e.id)).size!==items.length || base.some(e=>!ids.has(e.id)) ||
+      tail.some(e=>e.order>1 ? !/^h\d+$/.test(e.id) : !/^[ab]\d+$/.test(e.id))) throw new Error('Public index does not match the original collection.');
   if (!tail.length) return {text,items:base};
   const start=/"items"\s*:\s*\[/.exec(text);
   if (!start) throw new Error('Missing public items array.');
@@ -71,7 +71,7 @@ async function removeStaged(remove, path) {
 
 // Publish the manifest last. An identical retry can finish interrupted output;
 // two builders cannot replace each other's versioned files.
-async function publish(folder, outputs) {
+export async function publish(folder, outputs) {
   await mkdir(folder, {recursive:true});
   const pending=new Map();
   for (const [name, bytes] of outputs) {
