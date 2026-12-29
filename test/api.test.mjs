@@ -271,7 +271,35 @@ const parameterQuestion = questionFor("(D^2+a^2)y=cos(b*x), b=2");
 expect('only typed assignments are sent as constants', [parameterQuestion.constants, parameterQuestion.test_values], [{b:2},{a:3}]);
 expect('a symbolic higher-order equation never claims supplied values', 'constants' in questionFor("(D^2+a^2)y=cos(b*x)"), false);
 const { INSTRUCTIONS_HIGHER, SOLUTION_SCHEMA_HIGHER } = await import('../api/_instructions.js');
+expect('editorial draft text stays outside the transmitted instructions', INSTRUCTIONS_HIGHER.includes('DRAFT'),false);
+expect('the program uses the checked branch without shaping the printed answer',INSTRUCTIONS_HIGHER.includes('never shape final_answer'),true);
 const { checkOnServer } = await import('../api/_check.js');
+const {ordinaryAiry,seriesAnswer}=await import('./series-cases.mjs');
+const modelSeries=tidy(seriesAnswer(ordinaryAiry),ordinaryAiry.equation);
+const hyperbolic=[[],[]];
+let coefficient=1;
+for (let k=0;k<=40;k++) {
+  if (k) coefficient/=k;
+  hyperbolic[k%2].push(coefficient+'*x^'+k);
+}
+const longSeries=family(hyperbolic.map((terms,j)=>'C'+(j+1)+'*('+terms.join('+')+')').join('+'));
+longSeries.general_solution.series={about:0,through_power:40};
+expect('long genuine even and odd Taylor expansions survive the cleaner and the checker',
+  [longSeries.general_solution.y_of_x_and_C.length>600,checkOnServer("y''-y=0",tidy(longSeries,"y''-y=0")).status],[true,'verified']);
+expect('series metadata survives the SDK read-back and server verification',
+  [modelSeries.general_solution.series,checkOnServer(ordinaryAiry.equation,modelSeries).status],[{about:0,through_power:6},'verified']);
+const oscillator="(D^2+a^2)y=cos(b*x)";
+const generic=family('C1*cos(a*x)+C2*sin(a*x)+cos(b*x)/(a^2-b^2)');
+expect('generic frequencies verify against the distinct checker values',checkOnServer(oscillator,generic).status,'verified');
+const resonantFamily=family('C1*cos(a*x)+C2*sin(a*x)+x*sin(a*x)/(2*a)');
+expect('a resonance-only answer fails for unassigned frequencies',checkOnServer(oscillator,resonantFamily).status,'mismatch');
+expect('actual supplied resonance follows its own branch',checkOnServer(oscillator+',a=2,b=2',resonantFamily).status,'verified');
+const damped="y''+c*y'+k*y=0";
+for (const [suffix,f] of [
+  ['', 'exp(-c*x/2)*(C1*cos(sqrt(4*k-c^2)*x/2)+C2*sin(sqrt(4*k-c^2)*x/2))'],
+  [',c=4,k=4','(C1+C2*x)*exp(-c*x/2)'],
+  [',c=5','C1*exp((-c+sqrt(c^2-4*k))*x/2)+C2*exp((-c-sqrt(c^2-4*k))*x/2)'],
+]) expect('damping branch for '+(suffix || 'unspecified c and k'),checkOnServer(damped+suffix,family(f)).status,'verified');
 const [boundaryEq, right, , particular] = higherCases[13];
 process.env.OPENAI_API_KEY = 'test-key';
 await startSolution(boundaryEq, [[8,9]], 'fixture');

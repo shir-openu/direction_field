@@ -10,7 +10,7 @@ import { INSTRUCTIONS, SOLUTION_SCHEMA } from '../api/_instructions.js';
 const require = createRequire(import.meta.url);
 const { parse } = require('internal/deps/acorn/acorn/dist/acorn');
 const { full } = require('internal/deps/acorn/acorn-walk/dist/walk');
-const base = 'd786f48';
+const base = process.argv[2] || 'd786f48';
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
 const original = path => git('show', base + ':' + path);
 const old = vm.runInNewContext(original('equation-reader.js') + '\nDFRead.read');
@@ -55,15 +55,16 @@ const inputs = new Set(), counts = {};
 for (const k of [31, 32, 33, ...Array.from({ length: 40 }, (_, i) => 100+i)]) {
   sources.tests.add("y' = " + k + 'y');
 }
+function firstOrder(s) { const r=old(s); return r.ok && (r.order || 1)===1; }
 for (const [name, strings] of Object.entries(sources)) {
   let accepted = 0;
-  for (const s of strings) if (old(s).ok) { inputs.add(s); accepted++; }
+  for (const s of strings) if (firstOrder(s)) { inputs.add(s); accepted++; }
   counts[name] = { candidates: strings.size, accepted };
 }
 // The page also feeds its own displayed strings back to the reader.
 for (const text of [...inputs]) {
   const ref = old(text);
-  for (const s of [ref.plain, ref.tex]) if (old(s).ok) inputs.add(s);
+  for (const s of [ref.plain, ref.tex]) if (firstOrder(s)) inputs.add(s);
 }
 let slopes = 0;
 for (const text of inputs) {

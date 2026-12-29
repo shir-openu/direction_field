@@ -792,6 +792,42 @@ cases.push(async () => {
   await page.close();
 });
 
+cases.push(async () => {
+  const {ordinaryAiry,seriesAnswer}=await import('./series-cases.mjs');
+  const harmonic='C1*cos(x)+C2*sin(x)';
+  const endpoint = (value,count,formula) => ({
+    equation:"y''+y=0,y(0)=0,y(pi)="+value,
+    solution:{classification:'Linear boundary problem.',steps:[],general_solution:{y_of_x_and_C:harmonic},
+      final_answer:{latex:'y=C_1\\cos x+C_2\\sin x'},has_closed_form:true,particular_solution:{
+        latex:count==='none' ? '\\varnothing' : 'y=C_2\\sin x',how_many:count,y_of_x:formula}},
+  });
+  const series={equation:ordinaryAiry.equation,solution:{...seriesAnswer(ordinaryAiry),classification:'Ordinary point at the origin.',
+    steps:[{text:'Compare equal powers.',math:'(k+2)(k+1)a_{k+2}=-a_{k-1}'}],
+    final_answer:{latex:'y=C_1(1-x^3/6+x^6/180)+C_2(x-x^4/12)+O(x^7)',remark:'The two Airy series converge for every real x.'}}};
+  for (const [label,viewport] of [['wide',{width:1360,height:920}],['phone',phone]]) {
+    const {page}=await openPage({viewport,query:'?'+new URLSearchParams({eq:'(D^2+a^2)y=cos(b*x)'})});
+    await page.waitForSelector('#eqRendered .katex');
+    expect('26 '+label+' private constants stay out of the reading note',await page.$eval('#parsed',e=>e.textContent),s=>!/\b[ab] = [0-9]/.test(s));
+    await page.screenshot({path:path.join(SHOTS,'order_05_'+label+'_before.png')});
+    await page.close();
+  }
+  for (const [label,fixture,viewport] of [['none',endpoint(1,'none',null),{width:1360,height:920}],
+    ['many',endpoint(0,'infinitely many','C2*sin(x)'),phone],['series',series,phone]]) {
+    const {equation,solution}=fixture;
+    const {page,errors}=await openPage({viewport,app:true,query:'?'+new URLSearchParams({app:'1',eq:equation}),
+      answer:()=>({status:200,body:{status:'done',by:'fixture',solution}})});
+    await page.waitForSelector('#solutionBox .sol-answer');
+    const seen=await read(page);
+    expect('26 '+label+' device verifies',seen.verdictClass,c=>c.includes('ok'));
+    if (label==='none') expect('26 explains inconsistent conditions',seen.text,s=>s.includes('No solution satisfies these conditions') && s.includes('augmented rank 2'));
+    if (label==='many') expect('26 shows the entire remaining family',seen.text,s=>s.includes('Infinitely many solutions satisfy these conditions') && s.includes('1 free constant'));
+    if (label==='series') expect('26 distinguishes solution degree and residual cancellation',seen.verdict,s=>s.includes('all terms up to x^4 cancel') && s.includes('through power 6'));
+    expect('26 '+label+' no rendering errors',errors.length+seen.katexErrors,0);
+    await page.screenshot({path:path.join(SHOTS,'order_05_'+label+'_solution.png')});
+    await page.close();
+  }
+});
+
 const ONLY = Number(process.env.CASE) || 0;        // CASE=12: that one alone
 await Promise.all(cases.map((run, i) => (ONLY && ONLY !== i + 1 ? Promise.resolve() : run()).catch((e) => { failed++; console.log('FAIL case ' + (i + 1) + ' stopped: ' + e.message); })));
 

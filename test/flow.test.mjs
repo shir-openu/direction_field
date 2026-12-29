@@ -174,6 +174,30 @@ const { default: handler } = await import('../api/full-solution.js');
 const { default: spending } = await import('../api/spending.js');
 const ask = (equation, ip, points) => call(handler, { body: { equation, points }, headers: from(ip) });
 const get = async (id) => (await call(handler, { method: 'GET', query: { id } })).body;
+if (ROLE === 'higher-gaps') {
+  process.env.OPENAI_API_KEY='test-key'; process.env.ANTHROPIC_API_KEY='test-claude';
+  const {ordinaryAiry,seriesAnswer}=await import('./series-cases.mjs');
+  const payload={...GOOD,...seriesAnswer(ordinaryAiry),equation_as_program:ordinaryAiry.equation};
+  const good=await ask(ordinaryAiry.equation,'7.9.0.1');
+  astraHandsIn(good.body.id,payload);
+  const accepted=await get(good.body.id);
+  const bad=await ask(ordinaryAiry.equation,'7.9.0.2');
+  astraHandsIn(bad.body.id,{...payload,...seriesAnswer(ordinaryAiry,{basis:0,power:6})});
+  const review=await get(bad.body.id);
+  claudeHandsIn(review.id.split('~')[1],'approve_solution',{how_checked:'Fixture agreement.'});
+  const rejected=await get(review.id);
+  const impossible=await ask("y''+y=0,y(0)=0,y(pi)=1",'7.9.0.3');
+  astraHandsIn(impossible.body.id,{...GOOD,equation_as_program:"y''+y=0",general_solution:{y_of_x_and_C:'C1*cos(x)+C2*sin(x)'},
+    particular_solution:{how_many:'none',y_of_x:null,latex:''}});
+  const none=await get(impossible.body.id);
+  const repair=await ask(ordinaryAiry.equation,'7.9.0.4');
+  astraHandsIn(repair.body.id,{...payload,...seriesAnswer(ordinaryAiry,{basis:1,power:4})});
+  const next=await get(repair.body.id);
+  claudeHandsIn(next.id.split('~')[1],'submit_solution',payload);
+  const corrected=await get(next.id);
+  out(JSON.stringify([accepted.status,rejected.status,none.status,corrected.by,corrected.solution?.general_solution.series?.through_power]));
+  process.exit(0);
+}
 let r = await ask('y', '1.0.0.1');
 expect('no key at all: not switched on (503), and nobody is called', [r.status, /not switched on/.test(r.body.error), seen.length], [503, true, 0]);
 process.env.OPENAI_API_KEY = 'test-key'; process.env.ANTHROPIC_API_KEY = 'test-claude';
@@ -359,6 +383,8 @@ astraHandsIn(r.body.id, { ...highGood, self_assessment: HARD.self_assessment });
 const quickAnswer = await get(r.body.id);
 expect('hard alone adds no reviewer to a verified higher-order solution',
   [quickAnswer.by, quickAnswer.solution?.particular_solution?.y_of_x, claude.n - reviewsBefore], ['astra', particular, 0]);
+expect('a verified series and an inconsistent boundary problem pass; approval cannot release a wrong coefficient',
+  await child('higher-gaps',{}),['done','failed','done','claude',6]);
 r = await ask(highEq, '7.0.0.2');
 astraHandsIn(r.body.id, { ...highGood, general_solution: family(wrongFormula).general_solution });
 const review = await get(r.body.id);
