@@ -751,6 +751,14 @@
         if (!finite(residual) || !finite(scale)) return false;
         if (stats) stats.maxResidual = Math.max(stats.maxResidual, Math.abs(residual));
         if (residual !== 0 && Math.abs(residual) >= 1e-8 * scale) {
+          // Where tanh is flat its derivatives are the difference of two equal numbers, and the whole
+          // residual is rounding: such a point says nothing, neither for the formula nor against it.
+          const rounding = 64 * Number.EPSILON * Math.max(1, ...values.map(Math.abs));
+          const reach = values.reduce((sum, v, i) => {
+            const moved = ode.residualTerms(x, values.map((w, j) => j === i ? w + rounding : w)).residual;
+            return finite(moved) ? sum + Math.abs(moved - residual) : sum;
+          }, 0);
+          if (Math.abs(residual) <= reach) return false;
           stop(what + ' leaves residual ' + Number(residual.toPrecision(6)), x, true);
           return false;
         }

@@ -321,6 +321,12 @@ const impossible=tidy({...family('C1*cos(x)+C2*sin(x)'),particular_solution:{lat
 expect('no-solution certificate survives read-back and the server rank test',
   [impossible.particular_solution.how_many,checkOnServer(impossibleEq,impossible).howMany], ['none','none']);
 expect('numbered constants and particular formula survive read-back', [cleaned.general_solution.y_of_x_and_C, cleaned.particular_solution.y_of_x], [right, particular]);
+const tangentEq="y''=4*y*y'";
+const casesOf=(...more)=>tidy({...family('C1*tan(2*C1*x+C2)'),singular_solutions:more.map(y_of_x=>({latex:'',y_of_x,explanation:''}))},tangentEq);
+expect('every case of a nonlinear family keeps its own constants',casesOf('-C1*tanh(2*C1*x+C2)','C1','C3*x').singular_solutions.map(c=>c.y_of_x),['-C1*tanh(2*C1*x+C2)','C1',null]);
+expect('where tanh is flat, rounding is no mistake',checkOnServer(tangentEq,casesOf('-1/(2*x+C2)','-C1*tanh(2*C1*x+C2)','-C1/tanh(2*C1*x+C2)','C1')).status,'verified');
+expect('a slightly wrong tanh still is one',checkOnServer(tangentEq,casesOf('-C1*tanh(2.0001*C1*x+C2)')).status,'mismatch');
+expect('a power 1/3 is the real root on both sides of zero',checkOnServer("y*y''+2*(y')^2=0",tidy(family('(C1*x+C2)^(1/3)'),"y*y''+2*(y')^2=0")).status,'verified');
 expect('out-of-range integration constant is removed', tidy(family('C3*cos(x)', particular), boundaryEq).general_solution.y_of_x_and_C, null);
 const [resonantEq, resonantGeneral, , remaining] = resonantEndpoints;
 const boundaryFamily = tidy(family(resonantGeneral, remaining), resonantEq);
