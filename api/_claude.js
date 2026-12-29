@@ -45,27 +45,27 @@ function anthropic() {
 function agentFor(order) {
   const { instructions, schema } = solutionSpec(order);
   return {
-  model: { id: CLAUDE_MODEL, effort: CLAUDE_EFFORT },
-  system: instructions + '\n\n' + REVIEW_INSTRUCTIONS,
-  tools: [
-    {
-      type: 'custom',
-      name: 'submit_solution',
-      description: 'Hands in a complete worked solution. The input is the JSON object described under "The fields", with every field present. Call it once, when the solution is finished and checked.',
-      input_schema: schema,
-    },
-    {
-      type: 'custom',
-      name: 'approve_solution',
-      description: 'Only when the input holds "other_solution": hands in that the other solution is right and complete as it stands. Call it instead of submit_solution, once, after you have solved the equation yourself and compared.',
-      input_schema: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['how_checked'],
-        properties: { how_checked: { type: 'string', description: 'One or two sentences: what you really did to confirm the solution, and nothing you did not do.' } },
+    model: { id: CLAUDE_MODEL, effort: CLAUDE_EFFORT },
+    system: instructions + '\n\n' + REVIEW_INSTRUCTIONS,
+    tools: [
+      {
+        type: 'custom',
+        name: 'submit_solution',
+        description: 'Hands in a complete worked solution. The input is the JSON object described under "The fields", with every field present. Call it once, when the solution is finished and checked.',
+        input_schema: schema,
       },
-    },
-  ],
+      {
+        type: 'custom',
+        name: 'approve_solution',
+        description: 'Only when the input holds "other_solution": hands in that the other solution is right and complete as it stands. Call it instead of submit_solution, once, after you have solved the equation yourself and compared.',
+        input_schema: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['how_checked'],
+          properties: { how_checked: { type: 'string', description: 'One or two sentences: what you really did to confirm the solution, and nothing you did not do.' } },
+        },
+      },
+    ],
   };
 }
 // The name carries a fingerprint of everything above. A change of model, effort, wording or

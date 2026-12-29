@@ -1,4 +1,4 @@
-/* equation-reader.js - reads a first-order equation the way people type it.
+/* equation-reader.js - reads an ordinary differential equation the way people type it.
 
    Why this exists (2026-12-28): two exercises of the course,
        (2x^2y+xy^2)*y' = 2x*y^2 + y^3 + x^4*cosx*e^(-y/x)      and      y'=(1-cos(xy))*exp(sin(xy))
@@ -18,7 +18,11 @@
    page always draws the equation as it was read, so a different meaning is seen at once. What
    can only be guessed is asked: x2 is most often an x^2 that lost its superscript on the way.
 
-   read(text) -> { ok: true,
+   read(text) sets order on every successful reading. At orders 2 through 8 the
+   result has residual(x,[y,y',...,y^(n)]) and conditions [{d,x,value},...].
+   key() identifies the equation independently of its typed conditions.
+   At order 1 the original result is:
+                  { ok: true,
                    slope(x, y)            y' at a point (NaN where there is none)
                    residual(x, y, m)      0 when the slope m satisfies the equation
                    several                true when y' does not appear to the first power only: such
@@ -995,10 +999,13 @@
           const jet = Array.from({ length: order + 1 }, (_, k) => y + 2 * Math.sin((j + 1.1) * (k + 1.7) + x));
           return evaluate(x, jet, params).residual;
         });
-        const pivot = row.reduce((best, v) => finite(v) && Math.abs(v) > Math.abs(best) ? v : best, 0);
-        if (pivot) probes.push(row.map(v => finite(v) ? Number((v / pivot).toPrecision(8)) : '_').join(','));
+        probes.push(...row);
       }
-      return 'h' + order + '-' + hash(letters.join() + '|' + (probes.length ? probes.join('|') : display));
+      // Cancel one constant multiplier across the entire equation. Cancelling
+      // a separate multiplier at each x would erase zeros of a leading coefficient.
+      const pivot = probes.reduce((best, v) => finite(v) && Math.abs(v) > Math.abs(best) ? v : best, 0);
+      const values = pivot ? probes.map(v => finite(v) ? Number((v / pivot).toPrecision(8)) : '_').join(',') : display;
+      return 'h' + order + '-' + hash(letters.join() + '|' + values);
     }
     return { ok: true, order, plain: display, tex: tex(L) + '=' + tex(R), renamed, constants, conditions,
       initial: [], residual: (x, jet) => evaluate(x, jet, constants).residual,

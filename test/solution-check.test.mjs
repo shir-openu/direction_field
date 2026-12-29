@@ -189,6 +189,7 @@ expect('implicit formula', verify(DFRead.read(cases[0][0]), sol('x-y', null), th
 expect('no closed form stays unverified even with a formula supplied', verify(DFRead.read(cases[0][0]), { ...family(cases[0][1]), has_closed_form: false }, three, view).status, 'unverified');
 expect('parameters keep their assigned values', higher(cases[5][0] + ', a=2.3', cases[5][1]).status, 'verified');
 expect('small coefficients do not conceal the wrong family', higher("1e-15*y''+1e-15*y=0", 'C1+C2*x').status, 'mismatch');
+expect('an identically zero leading term cannot verify an arbitrary family', higher("a*y''=0,a=0", 'C1*cos(x)+C2*sin(x)').status, 'unverified');
 expect('a failure beyond the first sample is reported', higher("y''=0", 'C1+C2*x+(x-0.5+abs(x-0.5))^3').x > 0.5, true);
 for (let n = 5; n <= 8; n++) {
   const f = Array.from({ length: n }, (_, i) => 'C' + (i+1) + '*x^' + i).join('+');

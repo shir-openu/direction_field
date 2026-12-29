@@ -121,6 +121,7 @@ for (const [input] of cases) {
 }
 const oscillator = read("y''+4y=0");
 check('a change in residual units keeps the equation key', read("1e-15*(y''+4y)=0").key() === oscillator.key(), '');
+check('a vanishing leading coefficient has its own key', read("x*(y''+4y)=0").key() !== oscillator.key(), '');
 check('mixed D and prime notation', read("D^2y+y'=0").key() === read("y''+y'=0").key(), '');
 for (const s of ["y''(x)", 'd2y/dx2', 'd^2y/dx^2', '\\frac{d^2y}{dx^2}', '\\ddot{y}', 'D^2 y', 'y^(2)', 'y^{(2)}']) {
   const r = read(s + '+4y=0');

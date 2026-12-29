@@ -5,6 +5,10 @@
    the direction field already does, and see whether the analytic solution agrees. It runs here, on the student's device, from the equation alone: it costs
    no tokens and it does not depend on the model that wrote the solution.
 
+   For higher orders verifyHigher differentiates the explicit formula by Taylor
+   arithmetic, substitutes it into the ODE and uses mixed derivatives to test
+   constant independence. Typed boundary data are checked on the particular formula.
+
    What is checked, for y' = f(x,y) and a general solution given as
      C_of_x_and_y   an expression of x and y that is constant along every solution curve
      y_of_x_and_C   the same solution solved for y (optional)
@@ -380,14 +384,26 @@
         candidates.add(x); candidates.add(-x); candidates.add(lo + (hi-lo)*(i+0.41)/64);
         for (const c of ode.conditions) { candidates.add(c.x + x); candidates.add(c.x - x); }
       }
+      let constrainsHighest = false;
       for (const x of candidates) {
         let defined = true;
         for (const vector of vectors) {
           const env = { ...ode.constants, ...vector, x };
-          const valid = checkValues(x, derivatives(general, env), 'The general solution');
+          const jet = derivatives(general, env);
+          const valid = checkValues(x, jet, 'The general solution');
           if (out.status === 'mismatch') return out;
           defined = defined && valid;
           if (valid && out.wronskianAt === null && independent(names.map(c => evaluate(general, env, c).c))) out.wronskianAt = x;
+          if (valid && !constrainsHighest) {
+            // Try other values for the highest derivative itself. When a parameter
+            // annuls the equation, even a full-rank arbitrary family would pass.
+            for (const delta of [1.25, -0.75]) {
+              const other = jet.slice();
+              other[n] += delta * (1 + Math.abs(jet[n]));
+              const r = ode.residualTerms(x, other);
+              if (finite(r.residual) && finite(r.scale) && Math.abs(r.residual) > 1e-8 * r.scale) { constrainsHighest = true; break; }
+            }
+          }
         }
         for (const s of special) {
           const valid = checkValues(x, derivatives(s.tree, { ...ode.constants, x }), s.name);
@@ -395,11 +411,12 @@
           defined = defined && valid;
         }
         if (defined) out.samples++;
-        if (out.samples >= 12 && out.wronskianAt !== null) break;
+        if (out.samples >= 12 && out.wronskianAt !== null && constrainsHighest) break;
       }
       out.choices = vectors.length;
       if (out.samples < 12) return stop('The formulas are defined at too few shared test points');
       if (out.wronskianAt === null) return stop('The Wronskian did not establish independence of all ' + n + ' constants');
+      if (!constrainsHighest) return stop('The equation did not constrain the highest derivative on the tested family');
       for (const c of ode.conditions) {
         const values = derivatives(special[0].tree, { ...ode.constants, x: c.x }), actual = values[c.d];
         if (!finite(actual)) return stop('The particular solution is undefined at a typed condition', c.x);
