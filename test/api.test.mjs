@@ -266,6 +266,10 @@ expect('the actual solver request carries both zero endpoint values',
 // Inspect a real SDK request received by the local stand-in and the matching
 // read-back cleaner. None of the three graph points is a boundary condition.
 const { startSolution, tidy } = await import('../api/_solver.js');
+const { questionFor } = await import('../api/_question.js');
+const parameterQuestion = questionFor("(D^2+a^2)y=cos(b*x), b=2");
+expect('only typed assignments are sent as constants', [parameterQuestion.constants, parameterQuestion.test_values], [{b:2},{a:3}]);
+expect('a symbolic higher-order equation never claims supplied values', 'constants' in questionFor("(D^2+a^2)y=cos(b*x)"), false);
 const { INSTRUCTIONS_HIGHER, SOLUTION_SCHEMA_HIGHER } = await import('../api/_instructions.js');
 const { checkOnServer } = await import('../api/_check.js');
 const [boundaryEq, right, , particular] = higherCases[13];

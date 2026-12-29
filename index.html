@@ -1366,8 +1366,9 @@
       const parts = [];
       const letters = Object.keys(r.renamed);
       if (letters.length) parts.push(letters.map((n) => n + (r.order > 1 ? ' is written as ' : ' is drawn as ') + r.renamed[n]).join(', '));
-      const constants = Object.keys(r.constants);
-      if (constants.length) parts.push(constants.map((n) => n + ' = ' + r.constants[n]).join(', ') + (r.order > 1 ? ' in the formula check' : ' in the drawing') + ' (for another value add for example  , ' + constants[0] + ' = 2)');
+      const constants = Object.keys(r.order > 1 ? r.givenConstants : r.constants);
+      if (constants.length && r.order > 1) parts.push(constants.map((n) => n + ' = ' + r.constants[n]).join(', '));
+      else if (constants.length) parts.push(constants.map((n) => n + ' = ' + r.constants[n]).join(', ') + ' in the drawing (for another value add for example  , ' + constants[0] + ' = 2)');
       return parts.join('; ');
     }
 

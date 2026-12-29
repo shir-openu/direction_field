@@ -953,7 +953,7 @@
         else if (k.n === dep) k.n = 'y';
         else if (k.n === ind) k.n = 'x';
         else if (!(operator && k.n === 'D')) {
-          k.t = 'par'; constants[k.n] = Object.hasOwn(given, k.n) ? given[k.n] : 1;
+          k.t = 'par'; constants[k.n] = given[k.n];
         }
       });
       const expanded = operator ? expandOperators(tree) : tree;
@@ -970,6 +970,21 @@
       fail('Write an equation containing a derivative.');
     }
     if (conditions.some(c => c.d >= order)) fail('Use boundary or initial data below the order of the equation.');
+    const givenConstants = {}, testValues = {}, occupied = new Set(Object.values(given));
+    let candidate = 2;
+    function nextPrime() {
+      for (;;) {
+        const p = candidate++;
+        if (occupied.has(p)) continue;
+        let d = 2;
+        while (d * d <= p && p % d) d++;
+        if (d * d > p) return p;
+      }
+    }
+    for (const name of Object.keys(constants).sort()) {
+      if (Object.hasOwn(given, name)) givenConstants[name] = given[name];
+      else constants[name] = testValues[name] = nextPrime();
+    }
     const terms = [];
     function collect(k, sign) {
       if (k.t === '+' || k.t === '-') { collect(k.a, sign); collect(k.b, k.t === '+' ? sign : -sign); }
@@ -1009,7 +1024,7 @@
       const values = pivot ? probes.map(v => finite(v) ? Number((v / pivot).toPrecision(8)) : '_').join(',') : display;
       return 'h' + order + '-' + hash(letters.join() + '|' + values);
     }
-    return { ok: true, order, plain: display, tex: tex(L) + '=' + tex(R), renamed, constants, conditions,
+    return { ok: true, order, plain: display, tex: tex(L) + '=' + tex(R), renamed, constants, givenConstants, testValues, conditions,
       initial: [], residual: (x, jet) => evaluate(x, jet, constants).residual,
       residualTerms: (x, jet) => evaluate(x, jet, constants), key };
   }

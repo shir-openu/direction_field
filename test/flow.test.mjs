@@ -385,6 +385,7 @@ claudeHandsIn(r.body.id.split('~')[1], 'submit_solution', highGood);
 expect('the stand-in can solve an order-two equation from scratch', (await get(r.body.id)).status, 'done');
 process.env.SOLUTIONS_KEPT = 'on';
 const { nameOfQuestion, keepSolved, findSolved } = await import('../api/_solved.js');
+expect('symbolic and explicitly specialized solutions have separate cache entries', nameOfQuestion("y''+a*y=0") !== nameOfQuestion("y''+a*y=0,a=2"), true);
 await keepSolved("y''+4y=0", { status: 'done', id: 'fixture', solution: highGood });
 expect('the cached family cannot stand in for a boundary solution', await findSolved(highEq), null);
 const reordered = "d2y/dx2+4y=0, y(pi/4)=1, y(0)=0";

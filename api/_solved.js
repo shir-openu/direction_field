@@ -63,9 +63,11 @@ function nameOf(r) {
   if (r.order > 1) {
     // A boundary-value answer is reusable only with the same parameter values
     // and the same derivative data. Never fall back to an unconstrained family.
-    const params = Object.entries(r.constants).sort(([a], [b]) => a.localeCompare(b));
+    const params = Object.entries(r.givenConstants).sort(([a], [b]) => a.localeCompare(b));
     const data = r.conditions.map(c => [c.d, c.x, c.value]).sort((a,b) => a[0]-b[0] || a[1]-b[1] || a[2]-b[2]);
-    const exact = key + '~' + (params.map(pair => pair.join('_')).join('__') + '~' + data.map(row => row.join('_')).join('__')).replace(/[^0-9a-z_.~\-]/gi, '');
+    // Older entries combined typed and inferred values and did not confirm boundary rank.
+    const version = Object.keys(r.constants).length || data.length ? '~v2' : '';
+    const exact = key + version + '~' + (params.map(pair => pair.join('_')).join('__') + '~' + data.map(row => row.join('_')).join('__')).replace(/[^0-9a-z_.~\-]/gi, '');
     return { general: exact, exact };
   }
   const at = r.initial.map((p) => p.map((v) => Number(v.toPrecision(9))).join('_')).join('__');

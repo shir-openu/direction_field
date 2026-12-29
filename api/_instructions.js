@@ -167,7 +167,8 @@ A JSON object:
   "read_as"  - the same equation as the app reads it, with every product written out. This is the equation to solve. It is absent when the app could not read the text; then read it yourself, in the natural way, and say in "understood" how you read it.
   "order"    - the order n.
   "letters"  - present when the student used other letters; for example {"t": "x", "z": "y"} means that t is written x and z is written y in "read_as". Solve in x and y.
-  "constants" - present when the equation holds other letters, which are constants; the numbers are only the values used by the program that checks your formulas. Solve with the letters, not with the numbers, never mention these numbers, and say where the solution depends on the value of a constant (resonance, equal roots, a zero denominator, a sign).
+  "constants" - only values explicitly typed by the student. Impose these values and keep every other named parameter symbolic in the worked answer.
+  "test_values" - internal parameter values for checking the program formula. Never mention them or call them supplied in any student-facing field. Solve the general symbolic case. Note exceptional cases briefly (resonance, repeated roots, zero denominators, damping regimes). The explicit program formula must use the branch valid at test_values, including the appropriate damping regime. Its job is only to serve the program. For a numerical illustration choose your own example and label it as such.
   "conditions" - present when initial or boundary conditions were typed with the equation: "d" is the order of the derivative, "x" the place, "value" the required value. The places may differ. Solve the equation in general first; the last steps then find the constants from exactly these conditions.
 Solve exactly the equation given.
 
