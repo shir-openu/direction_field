@@ -58,6 +58,7 @@ const server = createServer(async (req, res) => {
     const k = KEYS[q.get('license_key')];
     return k && q.get('product_id') === 'prod' ? json(200, { success: true, uses: 0, purchase: { refunded: false, chargebacked: false, disputed: false, ...k } }) : json(404, { success: false, message: 'That license does not exist for the provided product.' });
   }
+  if (req.url === '/gumroad/products/prod') return req.headers.authorization === 'Bearer seller' ? json(200, { success: true, product: { id: 'prod', sales_count: 7 } }) : json(401, { success: false });
   if (req.method === 'POST' && req.url === '/v1/responses') {
     const body = JSON.parse(raw), id = 'resp_' + String(++openai.n).padStart(4, '0');
     seen.push({ start: id, question: JSON.parse(body.input[1].content) });
@@ -257,7 +258,7 @@ r = await ask({ equation: "y' = 41y", licenceKey: 'GOOD-8' });
 finish(r.body.id, solutionOf("y' = 41*y", 'y=Ce^{41x}', 'y*exp(-41*x)', 'C*exp(41*x)'));
 expect('a paid solution, delivered', (await get(r.body.id)).status, 'done');
 if (mode === 'redis') expect('one new paid solution adds the read and creation of its ticket', redisSteps(paidAt),
-  ['GET tickets', 'GET solved', 'GET ledger', 'GET ledger', 'EVAL ledger', 'SET tickets', 'GET ledger', 'EVAL ledger', 'SET solved']);
+  ['GET tickets', 'GET solved', 'GET ledger', 'GET ledger', 'EVAL ledger', 'SET tickets', 'GET ledger', 'EVAL ledger', 'GET ledger', 'EVAL ledger', 'SET solved']);
 openai.store.delete(r.body.id);
 expect('   weeks later, when the models no longer have it: it is still there', (await ask({ equation: "y' = 41y", licenceKey: 'GOOD-8' })).status, 200);
 expect('   and the key does not become new again', (await ask({ equation: "y' = 42y", licenceKey: 'GOOD-8' })).status, 409);
@@ -291,6 +292,54 @@ expect('a buyer is then told that the key stays good', [r.status, /works tomorro
 expect('   and nobody can buy', [(r = await call(checkout, { body: { equation: "y' = 11y" } })).status, /nothing can be bought now/.test(r.body.error)], [503, true]);
 r = await ask({ equation: "y' = y", licenceKey: 'GOOD-4' });
 expect('   what is there already is still sold', r.status, 200);
+
+/* =================================================================== 5. how it went for people who wanted to buy */
+{
+  const { readDay, today, changeDay } = await import('../api/_ledger.js');
+  const { default: spending } = await import('../api/spending.js');
+  const noted = async () => (await readDay(today())).buyers || [];
+  const all = await noted(), kinds = new Set(all.map((b) => b.what));
+  expect('every step of a buyer above was noted', ['shown', 'bought', 'again', 'key', 'used', 'refunded', 'gumroad', 'closed', 'giveback'].filter((k) => !kinds.has(k)), []);
+  expect('   with its equation', all.find((b) => b.what === 'key').equation, "y' = y");
+  expect('   one purchase is noted once: GOOD-8 asked three times', all.filter((b) => b.equation === "y' = 41y" && b.what === 'bought').length, 1);
+  expect('   and never with the key or the address', /GOOD-|BACK-|WON-|NO-SUCH|1\.0\.0\./.test(JSON.stringify(all)), false);
+  await changeDay(today(), (d) => { d.buyers = []; });
+
+  const from = (ip) => ({ 'x-forwarded-for': ip }), look = (equation, ip, more) => call(checkout, { body: { equation, ...more }, headers: from(ip) });
+  await look("y' = y", '2.0.0.1'); await look("y' = y", '2.0.0.1'); await look("y' = y", '2.0.0.2');
+  expect('the same person who looks at the price twice is noted once, another person too', (await noted()).map((b) => b.what), ['shown', 'shown']);
+  r = await look("y' = x/y", '2.0.0.3', { own: true });
+  expect('the owner looks at the price: not noted, and the price is shown', [r.status, (await noted()).length], [200, 2]);
+  for (let k = 0; k < 15; k++) await ask({ equation: "y' = y + " + k, licenceKey: 'NO-SUCH-' + k }, from('2.0.0.4'));
+  expect('one address fills at most twelve lines', (await noted()).length, 14);
+  await changeDay(today(), (d) => { d.buyers = Array.from({ length: 40 }, (_, k) => ({ at: '', who: 'x' + k, what: 'shown', equation: '' })); });
+  r = await look("y' = y", '2.0.0.5');
+  expect('the day has room for 40 looks at the price, and the price is shown after that too', [r.status, (await noted()).length], [200, 40]);
+  await ask({ equation: "y' = y", licenceKey: 'NO-SUCH-KEY' }, from('2.0.0.5'));
+  expect('   somebody who is stopped is noted all the same', (await noted()).slice(40).map((b) => b.what), ['key']);
+  await changeDay(today(), (d) => { d.buyers = Array.from({ length: 60 }, (_, k) => ({ at: '', who: 'x' + k, what: 'key', equation: '' })); });
+  r = await ask({ equation: "y' = y", licenceKey: 'NO-SUCH-KEY' }, from('2.0.0.5'));
+  expect('   for 60 of them', [r.status, (await noted()).length], [402, 60]);
+  await changeDay(today(), (d) => { d.buyers = []; });
+  process.env.SOLUTION_ACCESS = 'free';
+  await ask({ equation: "y' = y" }, from('2.0.0.6'));
+  delete process.env.SOLUTION_ACCESS;
+  expect('who gets it free is no buyer', (await noted()).length, 0);
+
+  process.env.SPENDING_KEY = 'the-spending-key';
+  await ask({ equation: "y' = y", licenceKey: 'NO-SUCH-KEY' }, from('2.0.0.7'));
+  r = await call(spending, { method: 'GET', headers: { authorization: 'Bearer the-spending-key' } });
+  expect('the owner is told what happened, without the mark of the address', r.body.buyers.map((b) => [Object.keys(b).join(), b.what, b.equation]), [['at,what,equation', 'key', "y' = y"]]);
+  expect('   and which paid solutions came to nothing', r.body.unsolved.length > 0 && r.body.unsolved.every((at) => /^20\d\d-/.test(at)), true);
+  const sales = async () => (await call(spending, { method: 'GET', query: { sales: '1' }, headers: { authorization: 'Bearer the-spending-key' } })).body.sales;
+  expect('   how many were sold is asked only when it is wanted', 'sales' in r.body, false);
+  expect('   without the seller\'s token it is not known', await sales(), null);
+  process.env.GUMROAD_ACCESS_TOKEN = 'wrong'; expect('   with a wrong one neither', await sales(), null);
+  process.env.GUMROAD_ACCESS_TOKEN = 'seller'; expect('   and with the right one it is Gumroad\'s own number', await sales(), 7);
+  delete process.env.GUMROAD_ACCESS_TOKEN;
+  expect('   nobody else is', (await call(spending, { method: 'GET', headers: { authorization: 'Bearer guess' } })).status, 404);
+  delete process.env.SPENDING_KEY;
+}
 
 server.close();
 out(failed ? '\nFAILED: ' + failed : '\nALL PASS');

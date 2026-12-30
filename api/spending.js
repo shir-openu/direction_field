@@ -3,7 +3,10 @@
 //   GET with the header  Authorization: Bearer <SPENDING_KEY>
 //   -> 200 { day, limit_usd, solutions, asked_claude, astra_usd, claude_usd, total_usd, not_final_usd,
 //            reports: [{ at, app, equation, text }],      the problems readers reported (report.js)
-//            joined: [{ at, sealed }] }                   the forms of students, still sealed (join.js)
+//            joined: [{ at, sealed }],                    the forms of students, still sealed (join.js)
+//            buyers: [{ at, what, equation }],            how it went for people who wanted to buy (_buyers.js)
+//            unsolved: [at],                              paid solutions that came to nothing
+//            sales }                                      with ?sales=1: sold so far, as Gumroad counts
 //
 // A small program on the owner's computer asks here every few minutes and says how much was
 // spent; it holds the same SPENDING_KEY as Vercel. Without the right key the answer is 404, as if there were
@@ -15,7 +18,8 @@
 import { timingSafeEqual, createHash } from 'node:crypto';
 import { settle } from './_flow.js';
 import { deleteOldSessions, claudeConfigured } from './_claude.js';
-import { sums, today, DAILY_USD_LIMIT } from './_ledger.js';
+import { sums, today, DAILY_USD_LIMIT, PAID } from './_ledger.js';
+import { gumroadSales } from './_gumroad.js';
 
 const digest = (s) => createHash('sha256').update(String(s)).digest();
 
@@ -32,7 +36,9 @@ export default async function handler(req, res) {
     }
     const reports = (data.reports || []).map(({ at, app, equation, text }) => ({ at, app, equation, text }));
     const joined = (data.joined || []).map(({ at, sealed }) => ({ at, sealed }));
-    return res.status(200).json({ day, limit_usd: DAILY_USD_LIMIT, ...sums(data), reports, joined });
+    const buyers = (data.buyers || []).map(({ at, what, equation }) => ({ at, what, equation }));
+    const unsolved = Object.values(data.jobs || {}).filter((j) => j.who === PAID && (j.failed || j.refused)).map((j) => j.at);
+    return res.status(200).json({ day, limit_usd: DAILY_USD_LIMIT, ...sums(data), reports, joined, buyers, unsolved, ...(req.query?.sales ? { sales: await gumroadSales() } : {}) });
   } catch (e) {
     console.error('The account cannot be read:', e?.message);
     return res.status(503).json({ error: 'The account cannot be read.' });

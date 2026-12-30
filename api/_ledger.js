@@ -23,7 +23,8 @@
 // Measured at the trial app endpoint (test/access.test.mjs): 7 Redis REST commands for one
 // new Astra-only solution, without contention. Four on press: GET kept, GET day, GET day,
 // SET NX (or EVAL) to reserve. Three on verified finish: GET day, EVAL day, SET NX kept.
-// A working poll adds zero. A new paid ticket adds one GET and one SET NX, for 9 commands.
+// A working poll adds zero. A new paid ticket adds one GET and one SET NX, and the note about the buyer (_buyers.js)
+// one GET and one EVAL: 11 commands.
 // The immutable collection is one separate Blob read per cold start.
 
 import { createHmac } from 'node:crypto';

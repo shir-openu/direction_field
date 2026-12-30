@@ -18,6 +18,7 @@ import { givenUp } from './_flow.js';
 import { findSolved, nameOfQuestion } from './_solved.js';
 import { solverConfigured, MAX_USD } from './_solver.js';
 import { claudeConfigured, CLAUDE_MAX_USD } from './_claude.js';
+import { noteBuyer } from './_buyers.js';
 
 export default async function handler(req, res) {
   cors(req, res);
@@ -36,16 +37,20 @@ export default async function handler(req, res) {
     ready = Boolean(await findSolved(eq));
     const open = solverConfigured() || claudeConfigured(), day = ready ? {} : await readDay(today());
     if (!ready && givenUp(day, nameOfQuestion(eq))) {
+      await noteBuyer(req, 'closed', eq);
       return res.status(409).json({ error: 'The AI tried this equation today and found no solution that passes the check, so it is not sold. Please try another equation.' });
     }
     if (!ready && (!open || whyNot(day, PAID, solverConfigured() ? MAX_USD : CLAUDE_MAX_USD))) {
+      await noteBuyer(req, 'closed', eq);
       return res.status(503).json({ error: 'The solution service has reached its limit for today, so nothing can be bought now. Please come back tomorrow.' });
     }
   } catch (e) {
     console.error('The account cannot be read:', e?.message);
+    await noteBuyer(req, 'closed', eq);
     return res.status(503).json({ error: 'The solution service is resting for now. Please try again later.' });
   }
 
+  await noteBuyer(req, 'shown', eq);
   // wanted=true opens Gumroad straight on the checkout rather than the product's description.
   return res.status(200).json({ url: `${process.env.GUMROAD_PRODUCT_URL}?wanted=true`, price: price(), ready });
 }

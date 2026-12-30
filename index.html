@@ -2347,9 +2347,13 @@
     }
 
     // Starts a solution. Returns 'pay' when the API wants a licence key first.
+    // The owner's own browser, marked once by beacon.js: her tries are not noted as buyers.
+    const ownBrowser = () => { try { return localStorage.getItem('sv_owner') === '1'; } catch { return false; } };
+
     async function startSolution(equation, ode, licenceKey, exerciseId) {
       const order = ode ? ode.order : window.DFRead.read(equation).order;
       const body = order > 1 ? { equation } : { equation, points: currentPoints() };
+      if (ownBrowser()) body.own = true;
       if (exerciseId) body.exercise = exerciseId;
       if (!licenceKey) body.today = startedToday().n;
       if (licenceKey) body.licenceKey = licenceKey;
@@ -2459,7 +2463,7 @@
       const r = await fetch(`${API_BASE}/api/create-checkout`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ equation }),
+        body: JSON.stringify(ownBrowser() ? { equation, own: true } : { equation }),
       });
       const shop = await r.json().catch(() => ({}));
       // Only Gumroad's own address is ever offered as the place to pay.

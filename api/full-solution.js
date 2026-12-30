@@ -39,6 +39,7 @@
 //   https://github.com/shir-openu/direction_field/tree/499213fbf0a5a5d62cfb4abe07f0ca3d0199866e
 
 import { gumroadConfigured, gumroadVerifyLicence } from './_gumroad.js';
+import { noteBuyer } from './_buyers.js';
 import { begin, look, abandon, ID } from './_flow.js';
 import { DAILY_LIMIT, DAILY_LIMIT_PER_IP, DAILY_LIMIT_PER_PERSON, PAID, today, markOf, readDay } from './_ledger.js';
 import { accessOf, addressOf, questionIn, cors, price } from './_access.js';
@@ -125,7 +126,7 @@ export default async function handler(req, res) {
     .map((p) => p.map((v) => Number(v.toPrecision(12))));
 
   try {
-    if (access === 'paid') return await sell(res, { eq, pts, chosen, licenceKey });
+    if (access === 'paid') return await sell(req, res, { eq, pts, chosen, licenceKey });
 
     const ready = chosen || await findSolved(eq);
     if (ready) return done(res, ready);
@@ -141,12 +142,14 @@ export default async function handler(req, res) {
   } catch (e) {
     console.error('Nothing could be started:', e?.status, e?.code, e?.message);
     const busy = e?.code === 'ledger_busy';
+    if (access === 'paid') await noteBuyer(req, 'closed', eq);
     return res.status(503).json({ error: (busy ? 'Very many are asking at this moment. Please press again in a minute.' : 'The solution service is resting for now. Please try again later.') + (access === 'paid' ? ' Your key has not been used up.' : '') });
   }
 }
 
 // ---- the paid way: one licence key, one solution -----------------------------------------
-async function sell(res, { eq, pts, chosen, licenceKey }) {
+async function sell(req, res, { eq, pts, chosen, licenceKey }) {
+  const note = (what) => noteBuyer(req, what, eq);
   if (!gumroadConfigured()) {
     console.error('GUMROAD_PRODUCT_ID is not set');
     return res.status(503).json({ error: 'Payment is not configured yet' });
@@ -156,10 +159,11 @@ async function sell(res, { eq, pts, chosen, licenceKey }) {
   const licence = await gumroadVerifyLicence(licenceKey.trim());
   if (!licence.ok) {
     console.error('Licence verify failed:', licence.status);
+    await note(licence.status >= 500 ? 'gumroad' : 'key');
     if (licence.status >= 500) return res.status(503).json({ error: 'The payment service does not answer at the moment. Please try again in a minute. Your key has not been used up.' });
     return res.status(402).json({ error: 'That licence key was not recognised. Copy it once more from the receipt, whole.' });
   }
-  if (licence.refunded) return res.status(402).json({ error: 'This payment was refunded.' });
+  if (licence.refunded) { await note('refunded'); return res.status(402).json({ error: 'This payment was refunded.' }); }
 
   const name = ticketName(licenceKey);
   const ticket = await readTicket(name);
@@ -173,6 +177,7 @@ async function sell(res, { eq, pts, chosen, licenceKey }) {
     const r = await stands(before);
     if (same && r && r.status === 'done') return done(res, r);
     if (same && r && r.status === 'working') return working(res, r);
+    if (r) await note('used');
     if (r) return res.status(409).json({ error: 'This key has already been used, for the equation  ' + before.equation + '  . With that equation it still opens its solution, as often as you like.' });
     // The solution this key was used for has failed or is gone: the key is good again.
   }
@@ -180,19 +185,26 @@ async function sell(res, { eq, pts, chosen, licenceKey }) {
   const at = today() + ' ' + new Date().toISOString();       // the day of the account, and the moment
   const busy = () => res.status(409).json({ error: 'This key is being used in another window at this moment. Please try again in a minute.' });
   const ready = chosen || await findSolved(eq);
-  if (ready) return (await writeTicket(name, { equation: eq, id: ready.id, at, tries: (before && before.tries) || 0 }, ticket.etag)) ? done(res, ready) : busy();
+  if (ready) {
+    if (!(await writeTicket(name, { equation: eq, id: ready.id, at, tries: (before && before.tries) || 0 }, ticket.etag))) return busy();
+    await note(before ? 'again' : 'bought');
+    return done(res, ready);
+  }
 
   const tries = before ? (before.tries || 1) + 1 : 1;
   if (tries > TRIES) {
+    await note('giveback');
     return res.status(409).json({ error: 'With this key ' + TRIES + ' equations were tried and none could be solved and checked. Please ask for your money back: answer the receipt that Gumroad sent you.' });
   }
   const r = await begin({ equation: eq, points: pts }, PAID);
   if (r.refused) {
     console.error('A paid solution was not started:', r.refused);
+    await note('closed');
     const [code, words] = REFUSED_PAID[r.refused] || REFUSED_PAID.closed;
     return res.status(code).json({ error: words });
   }
   if (!(await writeTicket(name, { equation: eq, id: r.id, at, tries }, ticket.etag))) { if (!r.joined) await abandon(r.id); return busy(); }
+  await note(before ? 'again' : 'bought');
   return working(res, r);
 }
 

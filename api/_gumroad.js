@@ -9,11 +9,26 @@
 //
 //   GUMROAD_PRODUCT_ID    the product. Checking a key needs nothing else: no token.
 //   GUMROAD_PRODUCT_URL   where the buyer pays (api/create-checkout.js)
+//   GUMROAD_ACCESS_TOKEN  of the seller's account; only for the number of sales below
 
 const API = process.env.GUMROAD_API || 'https://api.gumroad.com/v2';     // another address only in the tests
 
 export function gumroadConfigured() {
   return Boolean(process.env.GUMROAD_PRODUCT_ID);
+}
+
+// How many were sold, as Gumroad counts them, for the owner (api/spending.js): somebody who paid
+// and whose key was never used on our page shows up only here. null when it cannot be asked.
+export async function gumroadSales() {
+  const token = process.env.GUMROAD_ACCESS_TOKEN;
+  if (!token || !gumroadConfigured()) return null;
+  try {
+    const r = await fetch(`${API}/products/${encodeURIComponent(process.env.GUMROAD_PRODUCT_ID)}`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(6000) });
+    const n = (await r.json())?.product?.sales_count;
+    if (Number.isInteger(n)) return n;
+    console.error('Gumroad gives no number of sales:', r.status);
+  } catch (e) { console.error('Gumroad gives no number of sales:', e?.name); }
+  return null;
 }
 
 export async function gumroadVerifyLicence(licenceKey) {
