@@ -67,6 +67,7 @@
 <div id="ownEquation" hidden><textarea id="savedEquation" rows="2" readonly aria-label="Your equation"></textarea>
 <button id="copyEquation" type="button">Copy the equation</button><span id="copyStatus" class="small" role="status"></span></div></li>
 </ol>
+<p class="wrong" id="order" role="status" hidden></p>
 <p class="small">Use the Google account of your phone in all three, and come back to this page after each. On the page of the group press "Join group" and confirm. If Google Play does not find the app yet, wait a few minutes and press 3 again. The test is for people who are 18 or older.</p>
 </section>
 
@@ -112,6 +113,19 @@ import {courseEquation,equationError} from './equation.js';
   fetch('../exercises.json').then(r => r.ok ? r.json() : null).then(list => {
     if (Array.isArray(list?.items)) $('exerciseCount').textContent = list.items.length + ' solved exercises are inside.';
   }).catch(() => {});
+  // The order counts: Google opens page 2 only for members of the group, and page 3 only for testers. Whoever presses a later step first is told so once; a second press goes through (done already, on another day or device).
+  const links = [...document.querySelectorAll('#steps li a')], did = (n) => { try { return localStorage.getItem('df.join.step' + n); } catch (e) { return null; } };
+  addEventListener('click', (e) => {
+    const i = links.indexOf(e.target.closest?.('#steps li a')), order = $('order'); if (i < 0) return;
+    const before = i > 0 && !did(1) ? 1 : i > 1 && !did(2) ? 2 : 0;
+    if (before && !links[i].dataset.told) {
+      e.preventDefault(); e.stopImmediatePropagation(); links[i].dataset.told = '1';
+      order.textContent = before === 1 ? 'Please press 1 first: Google lets only members of the group go on. Joined already? Press ' + (i + 1) + ' again.' : 'Please press 2 first: only testers can see the app in the store. Done already? Press 3 again.';
+      order.hidden = false; links[before - 1].focus(); return;
+    }
+    try { localStorage.setItem('df.join.step' + (i + 1), '1'); } catch (err) { /* private mode */ }
+    order.hidden = true;
+  }, true);
   const thank = (equation) => {
     $('savedEquation').value=equation || '';
     $('ownEquation').hidden=!equation;

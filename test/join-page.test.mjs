@@ -107,6 +107,15 @@ expect('the returning student gets the same exact equation',await page.$eval('#s
 await page.evaluate(()=>localStorage.removeItem('df.join.equation')); await page.reload({waitUntil:'load'});
 expect('an older sent record retains its steps without a made-up equation',await page.evaluate(()=>[
   !document.getElementById('steps').hidden,document.getElementById('ownEquation').hidden]),[true,true]);
+// the order of the three presses
+const pressStep=async(n)=>page.evaluate((n)=>{ const a=document.querySelectorAll('#steps li a')[n-1]; let went=false; const stop=(e)=>{ went=!e.defaultPrevented; e.preventDefault(); }; a.addEventListener('click',stop,{once:true}); a.click(); a.removeEventListener('click',stop); return [went,document.getElementById('order').hidden?'':document.getElementById('order').textContent.slice(0,20)]; },n);
+await page.evaluate(()=>[1,2,3].forEach(n=>localStorage.removeItem('df.join.step'+n))); await page.reload({waitUntil:'load'});
+expect('step 2 before step 1 is stopped once, with a reason',await pressStep(2),[false,'Please press 1 first']);
+expect('a second press goes through',await pressStep(2),[true,'']);
+await page.evaluate(()=>[1,2,3].forEach(n=>localStorage.removeItem('df.join.step'+n))); await page.reload({waitUntil:'load'});
+expect('in the right order nothing is stopped',[await pressStep(1),await pressStep(2),await pressStep(3)],[[true,''],[true,''],[true,'']]);
+await page.evaluate(()=>[2,3].forEach(n=>localStorage.removeItem('df.join.step'+n))); await page.reload({waitUntil:'load'});
+expect('step 3 before step 2 is stopped once',await pressStep(3),[false,'Please press 2 first']);
 expect('no errors in the page', errors, []);
 await browser.close(); server.close();
 console.log(failed ? failed + ' FAILED' : 'ALL PASS');
