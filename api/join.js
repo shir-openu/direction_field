@@ -23,7 +23,18 @@ const seen = { day: '', total: 0 };
 const plain = (v) => (typeof v === 'string' ? v.trim() : '');
 
 // What was written, or the sentence that says what is missing.
+// The testers of Danit's phone application (danit-phone-app/testers/) use the same form, sealing and list. They study
+// nothing and have no equation; their phone number and their first language are optional.
+function danitIn(body) {
+  const email = plain(body.email).toLowerCase(), phone = plain(body.phone).replace(/[\s().-]/g, ''), language = plain(body.language).replace(/[^\p{L}\p{M} ,-]/gu, '').slice(0, 40).trim();
+  if (!/^[a-z0-9._%+-]{1,64}@[a-z0-9.-]{1,60}\.[a-z]{2,20}$/.test(email)) return { error: 'Please write the e-mail address of the Google account on your phone.' };
+  if (phone && !/^\+?\d{8,15}$/.test(phone)) return { error: 'Please check your phone number, or leave it empty.' };
+  if (body.adult !== true) return { error: 'The test is for people who are 18 or older. Please tick the box.' };
+  return { email, phone, study: 'danit', equation: language ? 'first language: ' + language : '' };
+}
+
 export function detailsIn(body) {
+  if (body?.app === 'danit') return danitIn(body);
   const email = plain(body?.email).toLowerCase(), phone = plain(body?.phone).replace(/[\s().-]/g, ''), study = plain(body?.study);
   if (!/^[a-z0-9._%+-]{1,64}@[a-z0-9.-]{1,60}\.[a-z]{2,20}$/.test(email)) return { error: 'Please write the e-mail address of the Google account on your phone.' };
   if (!/^\+?\d{8,15}$/.test(phone)) return { error: 'Please write your phone number, digits only.' };
@@ -54,7 +65,7 @@ export default async function handler(req, res) {
   const details = detailsIn(req.body);
   if (details.error) return res.status(400).json({ error: details.error });
 
-  const day = today(), who = markOf(addressOf(req), day), same = markOf('join ' + details.email, day);
+  const day = today(), who = markOf(addressOf(req), day), danit = details.study === 'danit', same = markOf((danit ? 'join danit ' : 'join ') + details.email, day);
   const enough = () => res.status(429).json({ error: 'Very many students joined today. Please try again tomorrow.' });
   if (seen.day !== day) { seen.day = day; seen.total = 0; }
   if (++seen.total > PER_DAY * 3) return enough();
@@ -65,7 +76,7 @@ export default async function handler(req, res) {
       if (all.some((j) => j.same === same)) { kept = true; return false; }      // sent twice: once is enough
       kept = all.length < PER_DAY && all.filter((j) => j.who === who).length < PER_ADDRESS;
       if (!kept) return false;
-      data.joined = [...all, { at: new Date().toISOString(), who, same, sealed: seal(details) }];
+      data.joined = [...all, { at: new Date().toISOString(), who, same, sealed: seal(details), ...(danit ? { app: 'danit' } : {}) }];
     });
     return kept ? res.status(200).json({ ok: true }) : enough();
   } catch (e) {

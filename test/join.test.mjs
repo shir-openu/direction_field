@@ -61,5 +61,13 @@ if (mode !== 'memory') expect('exactly two writes, both to that single day file'
 
 const crowd = await Promise.all(Array.from({ length: 70 }, (_, i) => send({ email: 's' + i + '@gmail.com' }, '3.0.0.2')));
 expect('sixty a day from one address, a whole college', [crowd.filter((c) => c.status === 200).length, crowd.filter((c) => c.status === 429).length], [60, 10]);
+// the testers of Danit's application: the same form without study and equation
+const danit = { app: 'danit', email: 'Asha.Rao@gmail.com', phone: '', language: 'Hindi', adult: true };
+expect('Danit: e-mail and first language are enough', detailsIn(danit), { email: 'asha.rao@gmail.com', phone: '', study: 'danit', equation: 'first language: Hindi' });
+expect('Danit: with a phone number, without a language', detailsIn({ ...danit, phone: '+91 98765 43210', language: ' ' }), { email: 'asha.rao@gmail.com', phone: '+919876543210', study: 'danit', equation: '' });
+expect('Danit: no tick, no mail address, half a phone number are refused', [{ adult: false }, { email: 'asha' }, { phone: '12345' }].map((x) => Boolean(detailsIn({ ...danit, ...x }).error)), [true, true, true]);
+expect('Danit: a formula in the language stays text', detailsIn({ ...danit, language: '=1+1 <b>' }).equation, 'first language: b');
+const earlier = (await kept()).length, sentD = await call(join, { body: danit, headers: { 'x-forwarded-for': '3.0.0.9' } }), after = await kept();
+expect('Danit: her form is kept, sealed and marked', [sentD.status, after.length - earlier, after.at(-1).app, /Asha|asha/.test(JSON.stringify(after.at(-1)))], [200, 1, 'danit', false]);
 console.log(failed ? failed + ' FAILED' : 'ALL PASS');
 process.exit(failed ? 1 : 0);

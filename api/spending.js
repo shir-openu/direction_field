@@ -35,7 +35,7 @@ export default async function handler(req, res) {
       await deleteOldSessions(48).catch((e) => console.error('Old sessions were not deleted:', e?.status, e?.message));
     }
     const reports = (data.reports || []).map(({ at, app, equation, text }) => ({ at, app, equation, text }));
-    const joined = (data.joined || []).map(({ at, sealed }) => ({ at, sealed }));
+    const joined = (data.joined || []).map(({ at, sealed, app }) => ({ at, sealed, ...(app ? { app } : {}) }));
     const buyers = (data.buyers || []).map(({ at, what, equation }) => ({ at, what, equation }));
     const unsolved = Object.values(data.jobs || {}).filter((j) => j.who === PAID && (j.failed || j.refused)).map((j) => j.at);
     return res.status(200).json({ day, limit_usd: DAILY_USD_LIMIT, ...sums(data), reports, joined, buyers, unsolved, ...(req.query?.sales ? { sales: await gumroadSales() } : {}) });
