@@ -63,9 +63,10 @@ const see = () => page.evaluate(() => ({ form: !document.getElementById('form').
 const press = async (id) => { await page.evaluate((i) => document.getElementById(i).scrollIntoView({ block: 'center' }), id); await page.tap('#' + id); await new Promise((r) => setTimeout(r, 250)); };
 await page.screenshot({ path: path.join(SHOTS, 'join_1_top.png') });
 await screenshots('form');
-expect('the page opens with the form, without the links', [(await see()).form, (await see()).steps], [true, false]);
+expect('the page opens with the three links; the optional form is there, closed', [(await see()).steps, await page.$eval('#more', (d) => d.open), await page.$eval('#thanks', (x) => x.hidden)], [true, false, true]);
+await page.click('#more summary');
 expect('   the pictures are there, not stretched, and nothing is wider than the phone', await page.evaluate(() => [[...document.images].every((i) => i.naturalWidth === 480 && Math.abs(i.clientHeight / i.clientWidth - i.naturalHeight / i.naturalWidth) < 0.03), document.documentElement.scrollWidth]), [true, 390]);
-expect('   the form begins on the first screen', await page.evaluate(() => document.getElementById('email').getBoundingClientRect().bottom < innerHeight), true);
+expect('   the three links are on the first screen', await page.$$eval('#steps li a', (a) => a.filter((x) => x.getBoundingClientRect().bottom <= innerHeight).length), 3);
 const said = [];
 await press('send'); said.push((await see()).at);
 await page.type('#email', 'asha.rao@gmail.com'); await press('send'); said.push((await see()).at);
@@ -81,12 +82,12 @@ expect('what is missing is asked for, one after the other', said, ['email', 'pho
 expect('   and nothing was sent', sent.length, 0);
 await page.screenshot({ path: path.join(SHOTS, 'join_2_form.png') });
 await press('adult'); await press('send');
-expect('the service is busy: its own words, the form stays', await see(), { form: true, steps: false, wrong: 'The form could not be sent. Please try again in a minute.', at: 'send', button: 'Send and get the app' });
+expect('the service is busy: its own words, the form stays', await see(), { form: true, steps: true, wrong: 'The form could not be sent. Please try again in a minute.', at: 'send', button: 'Send' });
 await press('send');
 expect('no connection', (await see()).wrong, 'The form could not be sent. Please check your connection and try again.');
 expect('a failed send has no saved form or equation',await page.evaluate(()=>[localStorage.getItem('df.join.sent'),localStorage.getItem('df.join.equation')]),[null,null]);
 await press('send'); await new Promise((r) => setTimeout(r, 700));
-expect('sent: the three links appear', [(await see()).form, (await see()).steps], [false, true]);
+expect('sent: thanks instead of the form, the three links stay', [(await see()).form, (await see()).steps, await page.$eval('#thanks', (x) => !x.hidden)], [false, true, true]);
 expect('   what was sent', sent.at(-1), ['POST', 'https://direction-field.vercel.app/api/join', { email: 'asha.rao@gmail.com', phone: '+91 98765 43210', study: 'btech', equation, adult: true, website: '' }]);
 expect('the fourth step has the exact course equation',await page.$eval('#savedEquation',e=>e.value),equation);
 await screenshots('steps');
