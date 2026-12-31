@@ -9,9 +9,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>ODE Direction Field - free Android app for differential equations</title>
-<meta name="description" content="Type a differential equation and get its direction field and the full solution, step by step. Free for students who join the test.">
+<meta name="description" content="Type a differential equation, see its direction field and learn how it is solved, step by step. Free for students who join the test.">
 <meta property="og:title" content="Differential equations, step by step - free Android app">
-<meta property="og:description" content="Type an equation and get the full solution with every step and a check. Free for students who join the test.">
+<meta property="og:description" content="Type an equation, see its direction field and study every step, with a check. Free for students who join the test.">
 <meta property="og:image" content="https://shir-openu.github.io/direction_field/join/full_solution.webp">
 <style>
  *{box-sizing:border-box}
@@ -54,8 +54,8 @@
 <main>
 <div class="name">ODE Direction Field</div>
 <h1>Differential equations, step by step</h1>
-<p>An Android app for university mathematics. Type a first-order equation and see its direction field, or an equation of higher order, and get the full solution with every step and a check. <span id="exerciseCount">Solved exercises are inside.</span></p>
-<p><b>First come, first served: full solutions are free for the two weeks of the test, up to 10 a day.</b></p>
+<p>An Android app for learning university mathematics. Type a first-order equation, see its direction field, drag the curves and watch how the solutions behave. Then study how the equation is solved, also for higher orders: every step explained, and a check. <span id="exerciseCount">Solved exercises are inside.</span></p>
+<p><b>First come, first served: everything is free for the two weeks of the test, with up to 10 worked equations a day.</b></p>
 
 <section class="card" id="steps">
 <h2>Get the app: three presses</h2>
@@ -63,8 +63,8 @@
 <li><a href="https://groups.google.com/g/ode-direction-field-testers/about" target="_blank" rel="noopener"><span>1</span>Join the group</a></li>
 <li><a href="https://play.google.com/apps/testing/com.shirsivroni.direction_field" target="_blank" rel="noopener"><span>2</span>Become a tester</a></li>
 <li><a href="https://play.google.com/store/apps/details?id=com.shirsivroni.direction_field" target="_blank" rel="noopener"><span>3</span>Install the app</a></li>
-<li class="practice"><strong><span>4</span> Open the app, type an equation from your course and press the gold button</strong>
-<div id="ownEquation" hidden><textarea id="savedEquation" rows="2" readonly aria-label="Your course equation"></textarea>
+<li class="practice"><strong><span>4</span> Open the app, type an equation you want to understand and press the gold button</strong>
+<div id="ownEquation" hidden><textarea id="savedEquation" rows="2" readonly aria-label="Your equation"></textarea>
 <button id="copyEquation" type="button">Copy the equation</button><span id="copyStatus" class="small" role="status"></span></div></li>
 </ol>
 <p class="small">Use the Google account of your phone in all three, and come back to this page after each. On the page of the group press "Join group" and confirm. If Google Play does not find the app yet, wait a few minutes and press 3 again. The test is for people who are 18 or older.</p>
@@ -73,7 +73,7 @@
 
 <div class="shots"><img src="drawing.webp" width="480" height="1067" alt="A direction field with three solution curves"><img src="full_solution.webp" width="480" height="1067" alt="A full solution, step by step"><img src="solved_exercises.webp" width="480" height="1067" alt="The list of solved exercises"></div>
 
-<div class="ask">What we ask: solve your own exercises with it during the next two weeks, stay registered for 14 days, and tell us with the Feedback button in the app what works and what does not.</div>
+<div class="ask">What we ask: use it for your own studying during the next two weeks, stay registered for 14 days, and tell us with the Feedback button in the app what works and what does not.</div>
 <details class="card" id="more">
 <summary>Leave your details (optional)</summary>
 <form id="form" novalidate>
@@ -88,10 +88,10 @@
 <option value="btech">B.Tech / B.E.</option>
 <option value="bsc">B.Sc.</option>
 <option value="msc">M.Sc.</option>
-<option value="exam">Preparing for GATE, IIT JAM or CSIR NET</option>
+<option value="exam">Preparing for M.Tech., M.Sc. or Ph.D. entrance</option>
 <option value="other">Something else</option>
 </select>
-<label for="equation">A differential equation from your course</label>
+<label for="equation">A differential equation you want to understand</label>
 <textarea id="equation" rows="2" required placeholder="y'' + 4y = sin 2x" autocapitalize="none" spellcheck="false"></textarea>
 <div class="nobody" aria-hidden="true"><input type="text" id="website" tabindex="-1" autocomplete="off"></div>
 <label class="tick" for="adult"><input type="checkbox" id="adult"><span>I am 18 or older. My e-mail and phone number may be kept for this test, and for nothing else (<a href="../privacy.html#join" target="_blank" rel="noopener">privacy</a>).</span></label>
@@ -101,7 +101,7 @@
 <p id="thanks" tabindex="-1" hidden><b>Thank you, your details have arrived.</b> The app: the three presses at the top of this page.</p>
 </details>
 
-<p class="small">For Android phones. The solutions are written by AI and can contain mistakes. <a href="../privacy.html">Privacy</a></p>
+<p class="small">For Android phones. Made for learning and for checking your own work, not for tests or graded assignments. The worked steps are written by AI and can contain mistakes. <a href="../privacy.html">Privacy</a></p>
 </main>
 <script type="module">
 import {courseEquation,equationError} from './equation.js';
