@@ -346,10 +346,18 @@
     html.in-app #solutionBox { max-width: none; min-height: 100%; margin: 0; padding: 16px 14px 32px; border: 0; border-radius: 0; box-shadow: none; }
     /* Paying: one green button that opens Gumroad, and one place for the key that comes back. */
     #solutionBox .pay-step { margin: 18px 0 8px; font-weight: 700; }
+    /* Google Pay as a way to pay, with Google's own mark, unchanged, beside its name:
+       developers.google.com/pay/api/web/guides/brand-guidelines (Google's black button is only for its own payment sheet). */
+    #payGoogle { display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 100%; max-width: 420px; height: 64px; margin: 0 0 12px; border: 2px solid #3c4043; border-radius: 10px; background: #fff; color: #202124; font-size: 19px; font-weight: 700; text-decoration: none; }
+    #payGoogle:hover { background: #f1f3f4; }
+    #payGoogle:focus-visible { outline: 3px solid #a7f3d0; outline-offset: 2px; }
+    #payGoogle img { height: 88px; width: 130px; margin: 0 -6px 0 -18px; }
     #payLink {
       display: block; max-width: 420px; padding: 13px 18px; border-radius: 10px; text-align: center; text-decoration: none;
       background: #0f9d58; color: #fff; font-size: 18px; font-weight: 700; transition: background 0.15s;
     }
+    #haveKey { display: block; margin: 10px 0 0; padding: 0; border: 0; background: none; font: inherit; font-size: 13.5px; text-decoration: underline; cursor: pointer; }
+    #haveKey[hidden], #payKey[hidden] { display: none; }
     #payLink:hover { background: #0b7d45; }
     #payLink:focus-visible { outline: 3px solid #a7f3d0; outline-offset: 2px; }
     #payNote { min-height: 1.7em; margin: 8px 0 0; font-weight: 700; color: #b91c1c; }
@@ -2408,37 +2416,51 @@
       if (ode) mathInto(its, ode.tex, true); else its.textContent = equation;
       root.appendChild(its);
       root.appendChild(node('p', '', 'You get the whole exercise worked out: every step, the final answer, the check by substitution, a numeric check, singular solutions, domain, existence and uniqueness.'));
-      root.appendChild(node('div', 'sol-verdict ok', 'You pay only for a solution that has been checked. If the AI cannot solve your equation, your key is not used up: it is good for any other equation.'));
-      root.appendChild(node('p', '', shop.ready ? 'This solution is ready: it opens as soon as you enter your key.' : 'After you enter your key the AI solves and checks your equation. This usually takes about half a minute, for a hard exercise several minutes, and the solution opens here by itself.'));
+      root.appendChild(node('div', 'sol-verdict ok', 'You pay only for a solution that has been checked. If the AI cannot solve your equation, your payment stays good for any other equation.'));
+      root.appendChild(node('p', '', shop.ready ? 'This solution is ready: after the payment there is nothing to wait for.' : 'After the payment the AI solves and checks your equation. This usually takes about half a minute, for a hard exercise several minutes, and the solution opens here by itself.'));
 
       root.appendChild(node('div', 'pay-step', '1.  Pay'));
-      const pay = node('a', '', 'Pay' + (price ? ' ' + price : '') + ' with Google Pay or a card');
-      pay.id = 'payLink'; pay.href = shop.url; pay.target = '_blank'; pay.rel = 'noopener';
-      root.appendChild(pay);
-      root.appendChild(node('p', 'sol-small', 'The shop, Gumroad, opens in a new tab: Google Pay, Apple Pay or a card. This site never sees your card. After the payment Gumroad shows you a licence key, and mails it to you as well. Copy it and come back to this tab.'));
+      // Google Pay works in Chrome, Edge and on Android; an iPhone has Apple Pay instead. The shop shows whichever the browser has.
+      const apple = !!window.ApplePaySession, shops = [];
+      if (!apple && /Chrome\//.test(navigator.userAgent)) {
+        const google = node('a', '', ''), mark = node('img');
+        google.id = 'payGoogle'; mark.src = 'google-pay-mark.svg'; mark.alt = ''; google.append(mark, 'Google Pay' + (price ? '  ' + price : ''));
+        root.appendChild(google); shops.push(google);
+      }
+      const pay = node('a', '', 'Pay' + (price ? ' ' + price : '') + (apple ? ' with Apple Pay or a card' : ' with a card'));
+      pay.id = 'payLink'; root.appendChild(pay); shops.push(pay);
+      shops.forEach((a) => { a.href = shop.url; a.target = '_blank'; a.rel = 'noopener'; });
+      root.appendChild(node('p', 'sol-small', (shops.length > 1 ? 'The shop, Gumroad, opens in a new tab: Google Pay is there below the card fields. ' : 'The shop, Gumroad, opens in a new tab. ') + 'This site never sees your card. After the payment come back to this tab: your solution opens here.'));
 
-      root.appendChild(node('div', 'pay-step', '2.  Paste your licence key'));
+      // Step 2 appears when the shop has been opened (or a key is there already): before the payment nobody has to think about a key.
+      const second = node('div'); second.id = 'payKey'; second.hidden = true;
+      const have = node('button', 'sol-small', 'I have a key already'); have.id = 'haveKey'; have.type = 'button';
+      const next = () => { second.hidden = false; have.hidden = true; };
+      have.addEventListener('click', () => { next(); input.focus(); });
+      root.append(have, second);
+      second.appendChild(node('div', 'pay-step', '2.  Open your solution'));
+      second.appendChild(node('p', 'sol-small', 'After the payment Gumroad shows you a key, and mails it to you as well. Paste it here:'));
       const input = node('input');
       input.id = 'licenceInput'; input.type = 'text'; input.spellcheck = false; input.autocomplete = 'off';
       input.placeholder = 'XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX';
       input.setAttribute('aria-label', 'Licence key');
-      root.appendChild(input);
+      second.appendChild(input);
       const redeem = node('button', 'btn', 'Get my solution');
       redeem.id = 'redeemBtn'; redeem.type = 'button';
-      root.appendChild(redeem);
+      second.appendChild(redeem);
       const note = node('p');
       note.id = 'payNote'; note.setAttribute('role', 'status');
-      root.appendChild(note);
+      second.appendChild(note);
       const say = (text, busy) => { note.textContent = text; note.className = busy ? 'busy' : ''; };
 
       // A key of this student that is still good, or that has already opened this very solution.
       const mine = stored(STORE_KEY);
       if (mine && typeof mine.key === 'string' && (mine.good || mine.equation === equation)) {
-        input.value = mine.key;
+        input.value = mine.key; next();
         redeem.classList.add('awaited');
         say(mine.good ? 'Your key from before is still good. There is nothing to pay: press "Get my solution".' : 'You have already paid for this equation: press "Get my solution".', true);
       }
-      pay.addEventListener('click', () => { redeem.classList.add('awaited'); });
+      shops.forEach((a) => a.addEventListener('click', () => { redeem.classList.add('awaited'); setTimeout(next, 400); }));
 
       async function submit() {
         const key = input.value.trim();
