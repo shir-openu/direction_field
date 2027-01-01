@@ -1,8 +1,7 @@
 <!DOCTYPE html>
 <!-- join/index.html - the page for students who join the test of the phone app: one button at a time (each press
-     opens a page of Google, and the next button appears after it), and below it a short form for whoever wants to leave
-     details. The form goes to api/join.js, which seals it; only the owner's computer can open it. 2027-01-01; before,
-     the three buttons stood together: https://github.com/shir-openu/direction_field/blob/0b5da63/join/index.html -->
+     opens a page of Google, and the next button appears after it). No form and no details. 2027-01-01; before, with a
+     form below the button: https://github.com/shir-openu/direction_field/blob/6bc0a4f/join/index.html -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -25,16 +24,7 @@
  .shots{display:flex;align-items:flex-start;gap:.6rem;margin:1.1rem 0}
  .shots img{width:0;flex:1;height:auto;border-radius:10px;border:1px solid #24304a}
  .card{background:#121a2e;border:1px solid #24304a;border-radius:14px;padding:1.1rem 1.1rem 1.2rem;margin:1.2rem 0}
- label{display:block;font-weight:600;margin:.8rem 0 .25rem}
- input[type=email],input[type=tel],select,textarea{width:100%;font:inherit;color:#e8edf5;background:#0b1120;border:1px solid #3b4a68;border-radius:10px;padding:.7rem .8rem;min-height:3rem}
- textarea{display:block;resize:vertical;line-height:1.4}
- input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid #60a5fa;outline-offset:1px}
- .tick{display:flex;gap:.7rem;align-items:flex-start;font-weight:400;margin-top:1rem}
- .tick input{width:1.35rem;height:1.35rem;flex:none;margin:.2rem 0 0}
  .gold{display:block;width:100%;border:0;cursor:pointer;font:inherit;font-weight:700;border-radius:12px;padding:.9rem 1.1rem;margin-top:1.1rem;color:#1c1503;background:linear-gradient(#f6c945,#c98f0a)}
- .gold:disabled{opacity:.6;cursor:default}
- .wrong{color:#fca5a5;font-weight:600;min-height:1.6em;margin:.6rem 0 0}
- .nobody{position:absolute;left:-9999px}
  a.gold{text-align:center;text-decoration:none;font-size:1.15rem}
  a.gold:focus-visible{outline:3px solid #60a5fa;outline-offset:2px}
  .gift{font-size:1.2rem;line-height:1.4;font-weight:700;margin:0}
@@ -44,11 +34,6 @@
  .dots .now{border-color:#f6c945;color:#f6c945} .dots .done{border-color:#34d399;background:#34d399;color:#06281c}
  .step .gold{margin-top:.8rem}
  .plain{font:inherit;color:#93c5fd;background:none;border:0;padding:0;text-decoration:underline;cursor:pointer}
- #ownEquation textarea{margin:.55rem 0}
- #copyEquation{font:inherit;font-weight:600;border:1px solid #6986ad;border-radius:9px;padding:.45rem .85rem;color:#e8edf5;background:#203251;cursor:pointer}
- #copyStatus{display:inline-block;margin-left:.4rem}
- summary{cursor:pointer;font-weight:700}
- details form{margin-top:.8rem}
  .small{color:#a9b6ca;font-size:.95rem}
  .ask{border-left:4px solid #f59e0b;padding:.2rem 1rem;margin:1.2rem 0}
  [hidden]{display:none!important}
@@ -61,7 +46,7 @@
 <p>An Android app: type an equation, see its direction field and study how it is solved.</p>
 
 <section class="card" id="steps" aria-label="Step 1 of 3">
-<p class="gift">Free for two weeks: 10 worked equations a day, every step explained.<small>First come, first served. No phone number needed.<span id="price"></span></small></p>
+<p class="gift">Free for two weeks: 10 worked equations a day, every step explained.<small>First come, first served. No form and no phone number.<span id="price"></span></small></p>
 <p class="dots" aria-hidden="true"><i class="now">1</i><i>2</i><i>3</i></p>
 <div class="step" data-step="1">
 <a class="gold" data-done="1" href="https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fgroups.google.com%2Fg%2Fode-direction-field-testers%2Fabout" target="_blank" rel="noopener">Join and get it free</a>
@@ -81,8 +66,6 @@
 </div>
 <div class="step" data-step="4" hidden>
 <p><b>Open the app, type an equation you want to understand and press the gold button.</b></p>
-<div id="ownEquation" hidden><textarea id="savedEquation" rows="2" readonly aria-label="Your equation"></textarea>
-<button id="copyEquation" type="button">Copy the equation</button><span id="copyStatus" class="small" role="status"></span></div>
 <p class="small">Google Play does not find the app yet? Wait a few minutes and <a data-done="3" href="https://play.google.com/store/apps/details?id=com.shirsivroni.direction_field" target="_blank" rel="noopener">open it again</a>. <button class="plain" data-done="0" type="button">Back to the first step</button></p>
 </div>
 <p class="small">Use the Google account of your phone in every step. For Android phones, 18 or older.</p>
@@ -93,40 +76,10 @@
 <p>An app for learning university mathematics. Type a first-order equation, see its direction field, drag the curves and watch how the solutions behave. Then study how the equation is solved, also for higher orders: every step explained, and a check. <span id="exerciseCount">Solved exercises are inside.</span></p>
 
 <div class="ask">What we ask: use it for your own studying during the next two weeks, stay registered for 14 days, and tell us with the Feedback button in the app what works and what does not.</div>
-<details class="card" id="more">
-<summary>Leave your details (optional)</summary>
-<form id="form" novalidate>
-<p class="small">So that we can answer your questions and tell you what is new in the app.</p>
-<label for="email">E-mail of the Google account on your phone</label>
-<input type="email" id="email" autocomplete="email" inputmode="email" autocapitalize="none" spellcheck="false" maxlength="140">
-<label for="phone">Phone number</label>
-<input type="tel" id="phone" autocomplete="tel" inputmode="tel" placeholder="+91" maxlength="24">
-<label for="study">What do you study?</label>
-<select id="study">
-<option value="">Choose</option>
-<option value="btech">B.Tech / B.E.</option>
-<option value="bsc">B.Sc.</option>
-<option value="msc">M.Sc.</option>
-<option value="exam">Preparing for M.Tech., M.Sc. or Ph.D. entrance</option>
-<option value="other">Something else</option>
-</select>
-<label for="equation">A differential equation you want to understand</label>
-<textarea id="equation" rows="2" required placeholder="y'' + 4y = sin 2x" autocapitalize="none" spellcheck="false"></textarea>
-<div class="nobody" aria-hidden="true"><input type="text" id="website" tabindex="-1" autocomplete="off"></div>
-<label class="tick" for="adult"><input type="checkbox" id="adult"><span>I am 18 or older. My e-mail and phone number may be kept for this test, and for nothing else (<a href="../privacy.html#join" target="_blank" rel="noopener">privacy</a>).</span></label>
-<button class="gold" id="send">Send</button>
-<p class="wrong" id="wrong" role="alert"></p>
-</form>
-<p id="thanks" tabindex="-1" hidden><b>Thank you, your details have arrived.</b> The app: the gold button at the top of this page.</p>
-</details>
-
 <p class="small">For Android phones. Made for learning and for checking your own work, not for tests or graded assignments. The worked steps are written by AI and can contain mistakes. <a href="../privacy.html">Privacy</a></p>
 </main>
 <script type="module">
-import {courseEquation,equationError} from './equation.js';
 (function () {
-  const API = 'https://direction-field.vercel.app/api/join', KEPT = 'df.join.sent';
-  const EQUATION = 'df.join.equation';
   const $ = (id) => document.getElementById(id);
   fetch('../exercises.json').then(r => r.ok ? r.json() : null).then(list => {
     if (Array.isArray(list?.items)) $('exerciseCount').textContent = list.items.length + ' solved exercises are inside.';
@@ -154,47 +107,6 @@ import {courseEquation,equationError} from './equation.js';
   });
   $('again').addEventListener('click', () => { [1, 2, 3].forEach((k) => mark(k, false)); show(); });
   addEventListener('pageshow', show); document.addEventListener('visibilitychange', show); show();
-  const thank = (equation) => {
-    $('savedEquation').value=equation || '';
-    $('ownEquation').hidden=!equation;
-    $('form').hidden=true; $('thanks').hidden=false;
-  };
-  try { if (localStorage.getItem(KEPT)) thank(courseEquation(localStorage.getItem(EQUATION))); } catch (e) { /* private mode */ }
-  $('copyEquation').addEventListener('click',async ()=>{
-    const field=$('savedEquation');
-    try {
-      await navigator.clipboard.writeText(field.value);
-      $('copyStatus').textContent='Copied.';
-    } catch {
-      field.focus(); field.select();
-      $('copyStatus').textContent='Equation selected. Use Copy on your device.';
-    }
-  });
-
-  $('form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const wrong = $('wrong'), send = $('send');
-    const body = { email: $('email').value, phone: $('phone').value, study: $('study').value, equation: courseEquation($('equation').value), adult: $('adult').checked, website: $('website').value };
-    const missing = !/^\S+@\S+\.\S+$/.test(body.email.trim()) ? ['email', 'Please write the e-mail address of the Google account on your phone.']
-      : body.phone.replace(/\D/g, '').length < 8 ? ['phone', 'Please write your phone number.']
-      : !body.study ? ['study', 'Please choose what you study.']
-      : !body.equation ? ['equation', equationError]
-      : !body.adult ? ['adult', 'The test is for people who are 18 or older. Please tick the box.'] : null;
-    wrong.textContent = missing ? missing[1] : '';
-    if (missing) { $(missing[0]).focus(); return; }
-    send.disabled = true; send.textContent = 'Sending...';
-    try {
-      const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      const answer = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(answer.error || '');
-      try { localStorage.setItem(EQUATION, body.equation); localStorage.setItem(KEPT, '1'); } catch (err) { /* show the equation for this visit */ }
-      thank(body.equation); $('thanks').focus();
-    } catch (err) {
-      wrong.textContent = err instanceof TypeError || !err.message ? 'The form could not be sent. Please check your connection and try again.' : err.message;
-    }
-    send.disabled = false; send.textContent = 'Send';
-    if (!$('form').hidden) send.focus();
-  });
 })();
 </script>
 
