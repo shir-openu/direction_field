@@ -60,7 +60,7 @@
 <section class="card" id="steps">
 <h2>Get the app: three presses</h2>
 <ol>
-<li><a href="https://groups.google.com/g/ode-direction-field-testers/about" target="_blank" rel="noopener"><span>1</span>Join the group</a></li>
+<li><a href="https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fgroups.google.com%2Fg%2Fode-direction-field-testers%2Fabout" target="_blank" rel="noopener"><span>1</span>Join the group</a></li>
 <li><a href="https://play.google.com/apps/testing/com.shirsivroni.direction_field" target="_blank" rel="noopener"><span>2</span>Become a tester</a></li>
 <li><a href="https://play.google.com/store/apps/details?id=com.shirsivroni.direction_field" target="_blank" rel="noopener"><span>3</span>Install the app</a></li>
 <li class="practice"><strong><span>4</span> Open the app, type an equation you want to understand and press the gold button</strong>
@@ -68,6 +68,7 @@
 <button id="copyEquation" type="button">Copy the equation</button><span id="copyStatus" class="small" role="status"></span></div></li>
 </ol>
 <p class="wrong" id="order" role="status" hidden></p>
+<p class="small" id="byMail">No "Join group" button there? <a href="mailto:ode-direction-field-testers+subscribe@googlegroups.com?subject=Join&amp;body=Join">Join by e-mail</a>: send the message as it is, then press the link in Google's answer.</p>
 <p class="small">Use the Google account of your phone in all three, and come back to this page after each. On the page of the group press "Join group" and confirm. If Google Play does not find the app yet, wait a few minutes and press 3 again. The test is for people who are 18 or older.</p>
 </section>
 
@@ -113,6 +114,8 @@ import {courseEquation,equationError} from './equation.js';
   fetch('../exercises.json').then(r => r.ok ? r.json() : null).then(list => {
     if (Array.isArray(list?.items)) $('exerciseCount').textContent = list.items.length + ' solved exercises are inside.';
   }).catch(() => {});
+  // Whoever is not signed in to Google in this browser sees no "Join group" button on the page of the group: step 1 leads over Google's sign-in, and the e-mail is the second way in.
+  document.querySelector('#byMail a').addEventListener('click', () => { try { localStorage.setItem('df.join.step1', '1'); } catch (e) { /* private mode */ } });
   // The order counts: Google opens page 2 only for members of the group, and page 3 only for testers. Whoever presses a later step first is told so once; a second press goes through (done already, on another day or device).
   const links = [...document.querySelectorAll('#steps li a')], did = (n) => { try { return localStorage.getItem('df.join.step' + n); } catch (e) { return null; } };
   addEventListener('click', (e) => {

@@ -98,7 +98,7 @@ await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurabl
 await press('copyEquation');
 expect('manual copy selects the whole equation',await page.$eval('#savedEquation',e=>e.value.slice(e.selectionStart,e.selectionEnd)),equation);
 await page.screenshot({ path: path.join(SHOTS, 'join_3_steps.png') });
-const links = await page.$$eval('#steps a', (a) => a.map((x) => x.href));
+const links = await page.$$eval('#steps li a', (a) => a.map((x) => x.href));
 expect('   to the group, the test and the app', [links.length, links[1], links[2]], [3, 'https://play.google.com/apps/testing/com.shirsivroni.direction_field', 'https://play.google.com/store/apps/details?id=com.shirsivroni.direction_field']);
 if (/@@/.test(await page.content())) console.log('     NOTE: the address of the group is not in the page yet');
 await page.reload({ waitUntil: 'load' });
@@ -107,6 +107,9 @@ expect('the returning student gets the same exact equation',await page.$eval('#s
 await page.evaluate(()=>localStorage.removeItem('df.join.equation')); await page.reload({waitUntil:'load'});
 expect('an older sent record retains its steps without a made-up equation',await page.evaluate(()=>[
   !document.getElementById('steps').hidden,document.getElementById('ownEquation').hidden]),[true,true]);
+// whoever is not signed in to Google sees no Join button on the page of the group
+expect('step 1 leads over the sign-in to the group',await page.evaluate(()=>new URL(document.querySelector('#steps li a').href).searchParams.get('continue')),'https://groups.google.com/g/ode-direction-field-testers/about');
+expect('the second way in is an e-mail to the group',await page.evaluate(()=>{ localStorage.removeItem('df.join.step1'); const a=document.querySelector('#byMail a'); a.addEventListener('click',(e)=>e.preventDefault(),{once:true}); a.click(); return [a.href.split('?')[0],localStorage.getItem('df.join.step1')]; }),['mailto:ode-direction-field-testers+subscribe@googlegroups.com','1']);
 // the order of the three presses
 const pressStep=async(n)=>page.evaluate((n)=>{ const a=document.querySelectorAll('#steps li a')[n-1]; let went=false; const stop=(e)=>{ went=!e.defaultPrevented; e.preventDefault(); }; a.addEventListener('click',stop,{once:true}); a.click(); a.removeEventListener('click',stop); return [went,document.getElementById('order').hidden?'':document.getElementById('order').textContent.slice(0,20)]; },n);
 await page.evaluate(()=>[1,2,3].forEach(n=>localStorage.removeItem('df.join.step'+n))); await page.reload({waitUntil:'load'});
