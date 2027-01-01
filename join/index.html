@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<!-- join/index.html - the page for students who join the test of the phone app: three presses, and
-     below them a short form for whoever wants to leave details. The form goes to api/join.js, which seals it; only the
-     owner's computer can open it. 2026-12-31; before, the form came first:
-     https://github.com/shir-openu/direction_field/blob/88ddcf1/join/index.html -->
+<!-- join/index.html - the page for students who join the test of the phone app: one button at a time (each press
+     opens a page of Google, and the next button appears after it), and below it a short form for whoever wants to leave
+     details. The form goes to api/join.js, which seals it; only the owner's computer can open it. 2027-01-01; before,
+     the three buttons stood together: https://github.com/shir-openu/direction_field/blob/0b5da63/join/index.html -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -28,19 +28,23 @@
  label{display:block;font-weight:600;margin:.8rem 0 .25rem}
  input[type=email],input[type=tel],select,textarea{width:100%;font:inherit;color:#e8edf5;background:#0b1120;border:1px solid #3b4a68;border-radius:10px;padding:.7rem .8rem;min-height:3rem}
  textarea{display:block;resize:vertical;line-height:1.4}
- input:focus,select:focus,textarea:focus,button:focus-visible,li a:focus-visible{outline:3px solid #60a5fa;outline-offset:1px}
+ input:focus,select:focus,textarea:focus,button:focus-visible{outline:3px solid #60a5fa;outline-offset:1px}
  .tick{display:flex;gap:.7rem;align-items:flex-start;font-weight:400;margin-top:1rem}
  .tick input{width:1.35rem;height:1.35rem;flex:none;margin:.2rem 0 0}
  .gold{display:block;width:100%;border:0;cursor:pointer;font:inherit;font-weight:700;border-radius:12px;padding:.9rem 1.1rem;margin-top:1.1rem;color:#1c1503;background:linear-gradient(#f6c945,#c98f0a)}
  .gold:disabled{opacity:.6;cursor:default}
  .wrong{color:#fca5a5;font-weight:600;min-height:1.6em;margin:.6rem 0 0}
  .nobody{position:absolute;left:-9999px}
- ol{list-style:none;margin:1rem 0;padding:0;display:grid;gap:.7rem}
- li a{display:flex;align-items:center;gap:.9rem;text-decoration:none;border-radius:12px;padding:.85rem 1.1rem;font-weight:700;color:#1c1503;background:linear-gradient(#f6c945,#c98f0a)}
- li a span{flex:none;width:1.9rem;height:1.9rem;border-radius:50%;background:#1c1503;color:#f6c945;text-align:center;line-height:1.9rem}
- .practice{padding:.8rem 0 0;border-top:1px solid #3b4a68}
- .practice strong{display:flex;gap:.7rem;align-items:baseline}
- .practice textarea{margin:.55rem 0}
+ a.gold{text-align:center;text-decoration:none;font-size:1.15rem}
+ a.gold:focus-visible{outline:3px solid #60a5fa;outline-offset:2px}
+ .gift{font-size:1.2rem;line-height:1.4;font-weight:700;margin:0}
+ .gift small{display:block;font-weight:400;font-size:.95rem;color:#a9b6ca;margin-top:.2rem}
+ .dots{display:flex;gap:.5rem;margin:.9rem 0 0;padding:0}
+ .dots i{font-style:normal;font-weight:700;width:1.9rem;height:1.9rem;line-height:1.75rem;text-align:center;border-radius:50%;border:2px solid #3b4a68;color:#a9b6ca}
+ .dots .now{border-color:#f6c945;color:#f6c945} .dots .done{border-color:#34d399;background:#34d399;color:#06281c}
+ .step .gold{margin-top:.8rem}
+ .plain{font:inherit;color:#93c5fd;background:none;border:0;padding:0;text-decoration:underline;cursor:pointer}
+ #ownEquation textarea{margin:.55rem 0}
  #copyEquation{font:inherit;font-weight:600;border:1px solid #6986ad;border-radius:9px;padding:.45rem .85rem;color:#e8edf5;background:#203251;cursor:pointer}
  #copyStatus{display:inline-block;margin-left:.4rem}
  summary{cursor:pointer;font-weight:700}
@@ -54,26 +58,39 @@
 <main>
 <div class="name">ODE Direction Field</div>
 <h1>Differential equations, step by step</h1>
-<p>An Android app for learning university mathematics. Type a first-order equation, see its direction field, drag the curves and watch how the solutions behave. Then study how the equation is solved, also for higher orders: every step explained, and a check. <span id="exerciseCount">Solved exercises are inside.</span></p>
-<p><b>First come, first served: everything is free for the two weeks of the test, with up to 10 worked equations a day.</b></p>
+<p>An Android app: type an equation, see its direction field and study how it is solved.</p>
 
-<section class="card" id="steps">
-<h2>Get the app: three presses</h2>
-<ol>
-<li><a href="https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fgroups.google.com%2Fg%2Fode-direction-field-testers%2Fabout" target="_blank" rel="noopener"><span>1</span>Join the group</a></li>
-<li><a href="https://play.google.com/apps/testing/com.shirsivroni.direction_field" target="_blank" rel="noopener"><span>2</span>Become a tester</a></li>
-<li><a href="https://play.google.com/store/apps/details?id=com.shirsivroni.direction_field" target="_blank" rel="noopener"><span>3</span>Install the app</a></li>
-<li class="practice"><strong><span>4</span> Open the app, type an equation you want to understand and press the gold button</strong>
+<section class="card" id="steps" aria-label="Step 1 of 3">
+<p class="gift">Free for two weeks: 10 worked equations a day, every step explained.<small>First come, first served.<span id="price"></span></small></p>
+<p class="dots" aria-hidden="true"><i class="now">1</i><i>2</i><i>3</i></p>
+<div class="step" data-step="1">
+<a class="gold" data-done="1" href="https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fgroups.google.com%2Fg%2Fode-direction-field-testers%2Fabout" target="_blank" rel="noopener">Join and get it free</a>
+<p class="small">A page of Google opens: the group of the testers. Press "Join group" there and confirm, then come back here. The next button will be waiting.</p>
+<p class="small">Joined already? <button class="plain" data-done="1" type="button">Go on to step 2</button></p>
+</div>
+<div class="step" data-step="2" hidden>
+<p><b>Did you press "Join group" there?</b></p>
+<a class="gold" data-done="2" href="https://play.google.com/apps/testing/com.shirsivroni.direction_field" target="_blank" rel="noopener">Yes. Next: become a tester</a>
+<p class="small">Not yet? <a data-done="1" href="https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fgroups.google.com%2Fg%2Fode-direction-field-testers%2Fabout" target="_blank" rel="noopener">Open the group again</a>.</p>
+<p class="small" id="byMail">No "Join group" button there? <a data-done="1" href="mailto:ode-direction-field-testers+subscribe@googlegroups.com?subject=Join&amp;body=Join">Join by e-mail</a>: send the message as it is, then press the link in Google's answer.</p>
+</div>
+<div class="step" data-step="3" hidden>
+<p><b>Did you press "Become a tester" there?</b></p>
+<a class="gold" data-done="3" href="https://play.google.com/store/apps/details?id=com.shirsivroni.direction_field" target="_blank" rel="noopener">Yes. Last one: install the app</a>
+<p class="small">Not yet? <a data-done="2" href="https://play.google.com/apps/testing/com.shirsivroni.direction_field" target="_blank" rel="noopener">Open that page again</a>. Google wrote that the app is not available? Then <button class="plain" id="again" type="button">begin again with the group</button>.</p>
+</div>
+<div class="step" data-step="4" hidden>
+<p><b>Open the app, type an equation you want to understand and press the gold button.</b></p>
 <div id="ownEquation" hidden><textarea id="savedEquation" rows="2" readonly aria-label="Your equation"></textarea>
-<button id="copyEquation" type="button">Copy the equation</button><span id="copyStatus" class="small" role="status"></span></div></li>
-</ol>
-<p class="wrong" id="order" role="status" hidden></p>
-<p class="small" id="byMail">No "Join group" button there? <a href="mailto:ode-direction-field-testers+subscribe@googlegroups.com?subject=Join&amp;body=Join">Join by e-mail</a>: send the message as it is, then press the link in Google's answer.</p>
-<p class="small">Use the Google account of your phone in all three, and come back to this page after each. On the page of the group press "Join group" and confirm. If Google Play does not find the app yet, wait a few minutes and press 3 again. The test is for people who are 18 or older.</p>
+<button id="copyEquation" type="button">Copy the equation</button><span id="copyStatus" class="small" role="status"></span></div>
+<p class="small">Google Play does not find the app yet? Wait a few minutes and <a data-done="3" href="https://play.google.com/store/apps/details?id=com.shirsivroni.direction_field" target="_blank" rel="noopener">open it again</a>. <button class="plain" data-done="0" type="button">Back to the first step</button></p>
+</div>
+<p class="small">Use the Google account of your phone in every step. For Android phones, 18 or older.</p>
 </section>
 
-
 <div class="shots"><img src="drawing.webp" width="480" height="1067" alt="A direction field with three solution curves"><img src="full_solution.webp" width="480" height="1067" alt="A full solution, step by step"><img src="solved_exercises.webp" width="480" height="1067" alt="The list of solved exercises"></div>
+
+<p>An app for learning university mathematics. Type a first-order equation, see its direction field, drag the curves and watch how the solutions behave. Then study how the equation is solved, also for higher orders: every step explained, and a check. <span id="exerciseCount">Solved exercises are inside.</span></p>
 
 <div class="ask">What we ask: use it for your own studying during the next two weeks, stay registered for 14 days, and tell us with the Feedback button in the app what works and what does not.</div>
 <details class="card" id="more">
@@ -100,7 +117,7 @@
 <button class="gold" id="send">Send</button>
 <p class="wrong" id="wrong" role="alert"></p>
 </form>
-<p id="thanks" tabindex="-1" hidden><b>Thank you, your details have arrived.</b> The app: the three presses at the top of this page.</p>
+<p id="thanks" tabindex="-1" hidden><b>Thank you, your details have arrived.</b> The app: the gold button at the top of this page.</p>
 </details>
 
 <p class="small">For Android phones. Made for learning and for checking your own work, not for tests or graded assignments. The worked steps are written by AI and can contain mistakes. <a href="../privacy.html">Privacy</a></p>
@@ -114,21 +131,29 @@ import {courseEquation,equationError} from './equation.js';
   fetch('../exercises.json').then(r => r.ok ? r.json() : null).then(list => {
     if (Array.isArray(list?.items)) $('exerciseCount').textContent = list.items.length + ' solved exercises are inside.';
   }).catch(() => {});
-  // Whoever is not signed in to Google in this browser sees no "Join group" button on the page of the group: step 1 leads over Google's sign-in, and the e-mail is the second way in.
-  document.querySelector('#byMail a').addEventListener('click', () => { try { localStorage.setItem('df.join.step1', '1'); } catch (e) { /* private mode */ } });
-  // The order counts: Google opens page 2 only for members of the group, and page 3 only for testers. Whoever presses a later step first is told so once; a second press goes through (done already, on another day or device).
-  const links = [...document.querySelectorAll('#steps li a')], did = (n) => { try { return localStorage.getItem('df.join.step' + n); } catch (e) { return null; } };
-  addEventListener('click', (e) => {
-    const i = links.indexOf(e.target.closest?.('#steps li a')), order = $('order'); if (i < 0) return;
-    const before = i > 0 && !did(1) ? 1 : i > 1 && !did(2) ? 2 : 0;
-    if (before && !links[i].dataset.told) {
-      e.preventDefault(); e.stopImmediatePropagation(); links[i].dataset.told = '1';
-      order.textContent = before === 1 ? 'Please press 1 first: Google lets only members of the group go on. Joined already? Press ' + (i + 1) + ' again.' : 'Please press 2 first: only testers can see the app in the store. Done already? Press 3 again.';
-      order.hidden = false; links[before - 1].focus(); return;
-    }
-    try { localStorage.setItem('df.join.step' + (i + 1), '1'); } catch (err) { /* private mode */ }
-    order.hidden = true;
-  }, true);
+  // What one worked equation costs on the website: the API says it; no answer, or free there too = the line stays away.
+  fetch('https://direction-field.vercel.app/api/full-solution?info=1').then(r => r.ok ? r.json() : null).then(d => {
+    if (d?.access === 'paid' && d.price) $('price').textContent = ' On our website each one costs ' + d.price + '.';
+  }).catch(() => {});
+  // One button at a time: Google opens page 2 only for members of the group, and page 3 only for testers. A press marks its step, and the
+  // next button appears when the visitor comes back. Going back to an earlier step takes away the marks after it. Step 1 leads over Google's
+  // sign-in: whoever is not signed in sees no "Join group" button on the page of the group; the e-mail is the second way in.
+  const pressed = {}, STEP = 'df.join.step';
+  const did = (n) => { try { return pressed[n] || localStorage.getItem(STEP + n); } catch (e) { return pressed[n]; } };
+  const mark = (n, on) => { pressed[n] = on; try { on ? localStorage.setItem(STEP + n, '1') : localStorage.removeItem(STEP + n); } catch (e) { /* private mode */ } };
+  const show = () => {
+    const now = [1, 2, 3].find((n) => !did(n)) || 4;
+    document.querySelectorAll('#steps .step').forEach((s) => { s.hidden = Number(s.dataset.step) !== now; });
+    document.querySelectorAll('.dots i').forEach((d, i) => { d.className = i + 1 < now ? 'done' : i + 1 === now ? 'now' : ''; });
+    $('steps').setAttribute('aria-label', now > 3 ? 'All three steps are done' : 'Step ' + now + ' of 3');
+  };
+  $('steps').addEventListener('click', (e) => {
+    const it = e.target.closest('[data-done]'); if (!it) return;
+    const n = Number(it.dataset.done); [1, 2, 3].forEach((k) => mark(k, k <= n));
+    setTimeout(show, it.tagName === 'A' ? 700 : 0);
+  });
+  $('again').addEventListener('click', () => { [1, 2, 3].forEach((k) => mark(k, false)); show(); });
+  addEventListener('pageshow', show); document.addEventListener('visibilitychange', show); show();
   const thank = (equation) => {
     $('savedEquation').value=equation || '';
     $('ownEquation').hidden=!equation;
