@@ -2412,10 +2412,10 @@
       root.appendChild(node('p', '', shop.ready ? 'This solution is ready: it opens as soon as you enter your key.' : 'After you enter your key the AI solves and checks your equation. This usually takes about half a minute, for a hard exercise several minutes, and the solution opens here by itself.'));
 
       root.appendChild(node('div', 'pay-step', '1.  Pay'));
-      const pay = node('a', '', 'Pay' + (price ? ' ' + price : '') + ' on Gumroad');
+      const pay = node('a', '', 'Pay' + (price ? ' ' + price : '') + ' with Google Pay or a card');
       pay.id = 'payLink'; pay.href = shop.url; pay.target = '_blank'; pay.rel = 'noopener';
       root.appendChild(pay);
-      root.appendChild(node('p', 'sol-small', 'It opens in a new tab. After the payment Gumroad shows you a licence key, and mails it to you as well. Copy it and come back to this tab.'));
+      root.appendChild(node('p', 'sol-small', 'The shop, Gumroad, opens in a new tab: Google Pay, Apple Pay or a card. This site never sees your card. After the payment Gumroad shows you a licence key, and mails it to you as well. Copy it and come back to this tab.'));
 
       root.appendChild(node('div', 'pay-step', '2.  Paste your licence key'));
       const input = node('input');
